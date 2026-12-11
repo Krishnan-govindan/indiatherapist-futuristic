@@ -1,0 +1,147 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --page: #faf7f0;
+    --surface: #ffffff;
+    --surface-2: #f3f9f6;
+    --border: #e7e2d6;
+    --text: #20312e;
+    --text-muted: #6a7b76;
+  }
+
+  html.dark {
+    --page: #0d1c19;
+    --surface: #122623;
+    --surface-2: #163029;
+    --border: #22403a;
+    --text: #e8f0ec;
+    --text-muted: #9bb0a9;
+  }
+
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--page);
+    color: var(--text);
+    font-family: "Inter", system-ui, sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    min-height: 100vh;
+  }
+
+  h1, h2, h3, h4, h5 {
+    font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+    color: var(--text);
+    letter-spacing: -0.015em;
+  }
+
+  :focus-visible {
+    outline: 2px solid #215b50;
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  html.dark :focus-visible {
+    outline-color: #86bba6;
+  }
+
+  ::selection {
+    background: #c9e3d8;
+    color: #173f38;
+  }
+}
+
+@layer components {
+  .it-container {
+    @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+  }
+
+  .card {
+    background-color: var(--surface);
+    @apply rounded-2xl border shadow-soft;
+  }
+
+  .surface-2 {
+    background-color: var(--surface-2);
+  }
+
+  .focus-ring {
+    @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-forest/50 focus-visible:ring-offset-2;
+  }
+
+  .link-underline {
+    @apply underline decoration-forest/30 underline-offset-4 transition-colors hover:decoration-forest;
+  }
+
+  /* Thin, calm scrollbars */
+  .scroll-area {
+    scrollbar-width: thin;
+    scrollbar-color: #c9e3d8 transparent;
+  }
+  .scroll-area::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .scroll-area::-webkit-scrollbar-thumb {
+    background: #c9e3d8;
+    border-radius: 999px;
+  }
+
+  .skeleton {
+    @apply relative overflow-hidden rounded-md bg-ink/5 dark:bg-white/5;
+  }
+  .skeleton::after {
+    content: "";
+    @apply absolute inset-0 -translate-x-full;
+    background-image: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0,
+      rgba(255, 255, 255, 0.5) 40%,
+      rgba(255, 255, 255, 0.5) 60%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    animation: shimmer 1.6s infinite;
+  }
+  html.dark .skeleton::after {
+    background-image: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0,
+      rgba(255, 255, 255, 0.08) 40%,
+      rgba(255, 255, 255, 0.08) 60%,
+      rgba(255, 255, 255, 0) 100%
+    );
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
