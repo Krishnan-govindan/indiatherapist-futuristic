@@ -136,9 +136,9 @@ export function SectionHeading({ eyebrow, title, subtitle, center, action }: { e
 // ---------------------------------------------------------------------------
 // Form fields
 // ---------------------------------------------------------------------------
-export function Field({ label, hint, error, required, children, htmlFor }: { label?: string; hint?: string; error?: string; required?: boolean; children: React.ReactNode; htmlFor?: string }) {
+export function Field({ label, hint, error, required, children, htmlFor, className }: { label?: string; hint?: string; error?: string; required?: boolean; children: React.ReactNode; htmlFor?: string; className?: string }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className={cn("flex flex-col gap-1.5", className)}>
       {label && (
         <label htmlFor={htmlFor} className="text-sm font-medium text-ink-soft dark:text-sage-100">
           {label} {required && <span className="text-danger">*</span>}
@@ -452,8 +452,8 @@ export function Tooltip({ label, children }: { label: string; children: React.Re
   );
 }
 
-export function Divider({ label }: { label?: string }) {
-  if (!label) return <hr className="border-[color:var(--border)]" />;
+export function Divider({ label, className }: { label?: string; className?: string }) {
+  if (!label) return <hr className={cn("border-[color:var(--border)]", className)} />;
   return (
     <div className="flex items-center gap-3 text-xs text-ink-muted">
       <hr className="flex-1 border-[color:var(--border)]" />
