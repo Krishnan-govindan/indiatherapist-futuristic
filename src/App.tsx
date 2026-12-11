@@ -14,6 +14,19 @@ import * as Client from "@/pages/client";
 import * as Pro from "@/pages/professional";
 import * as Admin from "@/pages/admin";
 
+// Long-tail module paths that now have a full implementation (so they no longer
+// fall through to the self-describing scaffold).
+const ADMIN_EXPLICIT_PATHS = new Set<string>([
+  "credential-renewals", "calendar", "rescheduling", "cancellations", "no-shows", "session-incidents",
+  "support/sla", "safety", "privacy-requests", "knowledge-base",
+  "finance", "payment-exceptions", "disputes", "earnings", "invoices", "reconciliation", "financial-reports",
+  "emails", "email-templates", "sms", "push-notifications", "notification-logs", "delivery-failures",
+  "services", "countries", "promotions", "campaigns", "referrals", "retention",
+  "content/faqs", "content/seo",
+  "system-health", "errors", "integrations", "incidents", "automations", "scheduled-jobs", "feature-flags", "maintenance",
+  "team", "approvals", "data-management",
+]);
+
 function ScrollToTop() {
   const { pathname } = useLocation();
   useEffect(() => {
@@ -147,33 +160,78 @@ export default function App() {
           <Route path="applications" element={<Admin.Applications />} />
           <Route path="applications/:id" element={<Admin.ApplicationDetail />} />
           <Route path="verification" element={<Admin.Verification />} />
+          <Route path="credential-renewals" element={<Admin.CredentialRenewals />} />
           {/* Appointments */}
           <Route path="appointments" element={<Admin.Appointments />} />
+          <Route path="calendar" element={<Admin.AppointmentCalendar />} />
           <Route path="live-sessions" element={<Admin.LiveSessions />} />
+          <Route path="rescheduling" element={<Admin.Rescheduling />} />
+          <Route path="cancellations" element={<Admin.Cancellations />} />
+          <Route path="no-shows" element={<Admin.NoShows />} />
+          <Route path="session-incidents" element={<Admin.SessionIncidents />} />
           {/* Support & Safety */}
           <Route path="support" element={<Admin.Support />} />
+          <Route path="support/sla" element={<Admin.SupportSla />} />
           <Route path="complaints" element={<Admin.Complaints />} />
+          <Route path="safety" element={<Admin.Safety />} />
+          <Route path="privacy-requests" element={<Admin.PrivacyRequests />} />
+          <Route path="knowledge-base" element={<Admin.KnowledgeBase />} />
           {/* Marketplace */}
           <Route path="professional-categories" element={<Admin.Categories />} />
+          <Route path="services" element={<Admin.Services />} />
+          <Route path="countries" element={<Admin.Countries />} />
           <Route path="pricing" element={<Admin.Pricing />} />
+          <Route path="promotions" element={<Admin.Promotions />} />
           <Route path="reviews" element={<Admin.Reviews />} />
           {/* Finance */}
+          <Route path="finance" element={<Admin.FinancialOverview />} />
           <Route path="payments" element={<Admin.Payments />} />
+          <Route path="payment-exceptions" element={<Admin.PaymentExceptions />} />
           <Route path="refunds" element={<Admin.Refunds />} />
+          <Route path="disputes" element={<Admin.Disputes />} />
+          <Route path="earnings" element={<Admin.Earnings />} />
           <Route path="payouts" element={<Admin.Payouts />} />
           <Route path="commissions" element={<Admin.Commissions />} />
+          <Route path="invoices" element={<Admin.Invoices />} />
+          <Route path="reconciliation" element={<Admin.Reconciliation />} />
+          <Route path="financial-reports" element={<Admin.FinancialReports />} />
+          {/* Communications */}
+          <Route path="emails" element={<Admin.EmailCenter />} />
+          <Route path="email-templates" element={<Admin.EmailTemplates />} />
+          <Route path="sms" element={<Admin.SmsWhatsApp />} />
+          <Route path="push-notifications" element={<Admin.PushInApp />} />
+          <Route path="notification-logs" element={<Admin.CommunicationLogs />} />
+          <Route path="delivery-failures" element={<Admin.DeliveryFailures />} />
           {/* Growth */}
           <Route path="acquisition/clients" element={<Admin.Acquisition />} />
           <Route path="acquisition/therapists" element={<Admin.Acquisition />} />
+          <Route path="campaigns" element={<Admin.Campaigns />} />
+          <Route path="referrals" element={<Admin.Referrals />} />
+          <Route path="retention" element={<Admin.Retention />} />
           {/* Content */}
           <Route path="content" element={<Admin.Content />} />
+          <Route path="content/faqs" element={<Admin.Faqs />} />
+          <Route path="content/seo" element={<Admin.Seo />} />
+          {/* Platform operations */}
+          <Route path="system-health" element={<Admin.SystemHealth />} />
+          <Route path="errors" element={<Admin.ErrorMonitoring />} />
+          <Route path="integrations" element={<Admin.Integrations />} />
+          <Route path="incidents" element={<Admin.Incidents />} />
+          <Route path="automations" element={<Admin.Automations />} />
+          <Route path="scheduled-jobs" element={<Admin.ScheduledJobs />} />
+          <Route path="feature-flags" element={<Admin.FeatureFlags />} />
+          <Route path="maintenance" element={<Admin.Maintenance />} />
           {/* Administration */}
-          <Route path="roles" element={<Admin.Permissions />} />
+          <Route path="team" element={<Admin.Team />} />
+          <Route path="roles" element={<Admin.Roles />} />
+          <Route path="approvals" element={<Admin.Approvals />} />
           <Route path="audit-logs" element={<Admin.AuditLogs />} />
+          <Route path="privacy-consent" element={<Admin.PrivacyRequests />} />
+          <Route path="data-management" element={<Admin.DataManagement />} />
           <Route path="policies" element={<Admin.Policies />} />
           <Route path="settings" element={<Admin.Settings />} />
-          {/* Scaffolded long-tail modules (reachable, self-describing) */}
-          {Admin.SCAFFOLD_ROUTES.map((r) => (
+          {/* Any remaining long-tail module still renders a self-describing scaffold */}
+          {Admin.SCAFFOLD_ROUTES.filter((r) => !ADMIN_EXPLICIT_PATHS.has(r.path)).map((r) => (
             <Route key={r.path} path={r.path} element={<Admin.ModuleScaffold title={r.title} purpose={r.purpose} capabilities={r.capabilities} source={r.source} stage={r.stage} />} />
           ))}
         </Route>

@@ -120,6 +120,10 @@ interface AdminState {
   saveTemplate: (t: CommunicationTemplate) => void;
   retryComm: (id: string) => void;
 
+  // Governance
+  inviteTeamMember: (name: string, email: string, roleId: AdminRoleId) => void;
+  setTeamMemberStatus: (id: string, status: AdminUser["status"]) => void;
+
   resetAdmin: () => void;
 }
 
@@ -255,6 +259,9 @@ export const useAdminStore = create<AdminState>()(
       setContentState: (id, state) => { set({ contentRecords: get().contentRecords.map((c) => (c.id === id ? { ...c, state, updatedAt: nowISO() } : c)) }); toast(`Content ${state}`); },
       saveTemplate: (t) => { const exists = get().commTemplates.some((x) => x.id === t.id); set({ commTemplates: exists ? get().commTemplates.map((x) => (x.id === t.id ? { ...t, updatedAt: nowISO() } : x)) : [{ ...t, id: uid("tpl"), updatedAt: nowISO() }, ...get().commTemplates] }); toast("Template saved"); },
       retryComm: (id) => { set({ commEvents: get().commEvents.map((e) => (e.id === id ? { ...e, status: "sent", retries: e.retries + 1, failureReason: undefined } : e)) }); toast("Delivery retried (simulated)"); },
+
+      inviteTeamMember: (name, email, roleId) => { set({ team: [{ id: uid("au"), name, email, roleId, department: "Operations", status: "invited", openTasks: 0, assignedTickets: 0, mfaEnabled: false }, ...get().team] }); toast("Invitation sent (simulated)"); },
+      setTeamMemberStatus: (id, status) => { set({ team: get().team.map((m) => (m.id === id ? { ...m, status } : m)) }); toast(`Member ${status}`); },
 
       resetAdmin: () => { set({ ...freshCollections() }); toast("Admin demo data reset"); },
     }),
