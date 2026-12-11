@@ -5,7 +5,8 @@ import { Toasts } from "@/components/common";
 import { DemoPanel } from "@/components/DemoPanel";
 import { CompareBar } from "@/components/therapist";
 import { PublicLayout } from "@/components/layout";
-import { ClientShell, TherapistShell, AdminShell } from "@/components/shells";
+import { ClientShell, TherapistShell } from "@/components/shells";
+import { AdminLayout } from "@/components/admin/AdminLayout";
 
 import * as Public from "@/pages/public";
 import * as Auth from "@/pages/auth";
@@ -125,32 +126,54 @@ export default function App() {
           <Route path="support" element={<Pro.SupportPage />} />
         </Route>
 
-        {/* Admin portal */}
-        <Route path="/admin" element={<AdminShell />}>
+        {/* Admin authentication (public, un-gated) */}
+        <Route path="/admin/login" element={<Admin.AdminLogin />} />
+        <Route path="/admin/forgot-password" element={<Admin.AdminForgotPassword />} />
+        <Route path="/admin/verify" element={<Admin.AdminVerify />} />
+
+        {/* Admin portal — gated behind the simulated admin auth */}
+        <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<Navigate to="/admin/dashboard" replace />} />
-          <Route path="dashboard" element={<Admin.Dashboard />} />
+          {/* Overview */}
+          <Route path="dashboard" element={<Admin.CommandCenter />} />
+          <Route path="live-operations" element={<Admin.LiveOperations />} />
+          <Route path="action-center" element={<Admin.ActionCenter />} />
+          <Route path="analytics" element={<Admin.Analytics />} />
+          {/* People */}
+          <Route path="clients" element={<Admin.Clients />} />
+          <Route path="therapists" element={<Admin.Therapists />} />
           <Route path="applications" element={<Admin.Applications />} />
           <Route path="applications/:id" element={<Admin.ApplicationDetail />} />
           <Route path="verification" element={<Admin.Verification />} />
-          <Route path="therapists" element={<Admin.Therapists />} />
-          <Route path="clients" element={<Admin.Clients />} />
+          {/* Appointments */}
           <Route path="appointments" element={<Admin.Appointments />} />
+          <Route path="live-sessions" element={<Admin.LiveSessions />} />
+          {/* Support & Safety */}
+          <Route path="support" element={<Admin.Support />} />
+          <Route path="complaints" element={<Admin.Complaints />} />
+          {/* Marketplace */}
+          <Route path="professional-categories" element={<Admin.Categories />} />
+          <Route path="pricing" element={<Admin.Pricing />} />
+          <Route path="reviews" element={<Admin.Reviews />} />
+          {/* Finance */}
           <Route path="payments" element={<Admin.Payments />} />
           <Route path="refunds" element={<Admin.Refunds />} />
           <Route path="payouts" element={<Admin.Payouts />} />
-          <Route path="reviews" element={<Admin.Reviews />} />
-          <Route path="complaints" element={<Admin.Complaints />} />
-          <Route path="support" element={<Admin.Support />} />
-          <Route path="categories" element={<Admin.Categories />} />
-          <Route path="pricing" element={<Admin.Pricing />} />
           <Route path="commissions" element={<Admin.Commissions />} />
+          {/* Growth */}
+          <Route path="acquisition/clients" element={<Admin.Acquisition />} />
+          <Route path="acquisition/therapists" element={<Admin.Acquisition />} />
+          {/* Content */}
           <Route path="content" element={<Admin.Content />} />
-          <Route path="acquisition" element={<Admin.Acquisition />} />
-          <Route path="analytics" element={<Admin.Analytics />} />
-          <Route path="policies" element={<Admin.Policies />} />
-          <Route path="permissions" element={<Admin.Permissions />} />
+          {/* Administration */}
+          <Route path="roles" element={<Admin.Permissions />} />
           <Route path="audit-logs" element={<Admin.AuditLogs />} />
+          <Route path="policies" element={<Admin.Policies />} />
           <Route path="settings" element={<Admin.Settings />} />
+          {/* Scaffolded long-tail modules (reachable, self-describing) */}
+          {Admin.SCAFFOLD_ROUTES.map((r) => (
+            <Route key={r.path} path={r.path} element={<Admin.ModuleScaffold title={r.title} purpose={r.purpose} capabilities={r.capabilities} source={r.source} stage={r.stage} />} />
+          ))}
         </Route>
 
         <Route path="*" element={<Public.NotFound />} />
