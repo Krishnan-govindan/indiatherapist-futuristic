@@ -10,7 +10,7 @@
     "build:pages": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "deploy": "vite build && gh-pages -d dist -b gh-pages -t true"
+    "deploy": "vite build && gh-pages -d dist -b gh-pages -t"
   },
   "dependencies": {
     "clsx": "^2.1.1",
