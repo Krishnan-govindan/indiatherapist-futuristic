@@ -141,7 +141,9 @@ export default function App() {
           <Route path="analytics" element={<Admin.Analytics />} />
           {/* People */}
           <Route path="clients" element={<Admin.Clients />} />
+          <Route path="clients/:id" element={<Admin.ClientDetail />} />
           <Route path="therapists" element={<Admin.Therapists />} />
+          <Route path="therapists/:id" element={<Admin.TherapistDetail />} />
           <Route path="applications" element={<Admin.Applications />} />
           <Route path="applications/:id" element={<Admin.ApplicationDetail />} />
           <Route path="verification" element={<Admin.Verification />} />

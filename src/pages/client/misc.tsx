@@ -9,6 +9,7 @@ import { Button, Badge, Card, Avatar, Field, Input, Textarea, Select, Switch, Ta
 import { CrisisBanner } from "@/components/common";
 import { TimezoneSelect } from "@/components/region";
 import { useStore } from "@/lib/store";
+import { useAdminStore } from "@/lib/adminStore";
 import { getTherapist } from "@/lib/mockData";
 import { LANGUAGES, COUNTRIES, CURRENCIES } from "@/lib/taxonomy";
 import { formatMoney, formatDateInZone, relativeTime } from "@/lib/utils";
@@ -163,7 +164,21 @@ const FAQS = [
 ];
 export function Support() {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const { pushToast } = useStore();
+  const { pushToast, client } = useStore();
+  const createTicket = useAdminStore((s) => s.createTicket);
+  const [subject, setSubject] = useState("");
+  const [category, setCategory] = useState("Booking");
+  const [message, setMessage] = useState("");
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const t = createTicket({
+      requester: "client", requesterId: client.id, requesterName: client.displayName,
+      subject: subject || "Support request", category,
+      messages: [{ id: `m_${Date.now()}`, author: client.displayName, authorRole: "client", text: message, at: new Date().toISOString() }],
+    });
+    setSubject(""); setMessage(""); setCategory("Booking");
+    pushToast({ title: `Ticket ${t.id} submitted — our team will respond here`, variant: "success" });
+  };
   return (
     <div className="mx-auto max-w-2xl">
       <h1 className="mb-1 font-heading text-2xl font-bold">Help & support</h1>
@@ -182,14 +197,43 @@ export function Support() {
       </div>
       <Card className="mt-6 p-5">
         <h2 className="font-heading text-lg font-bold">Contact support</h2>
-        <form onSubmit={(e) => { e.preventDefault(); pushToast({ title: "Support ticket submitted (simulated)", variant: "success" }); }} className="mt-3 space-y-3">
-          <Field label="Subject"><Input placeholder="How can we help?" required /></Field>
-          <Field label="Category"><Select><option>Booking</option><option>Payments</option><option>Technical</option><option>Account</option><option>Other</option></Select></Field>
-          <Field label="Message"><Textarea placeholder="Describe your issue…" required /></Field>
+        <form onSubmit={submit} className="mt-3 space-y-3">
+          <Field label="Subject"><Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="How can we help?" required /></Field>
+          <Field label="Category"><Select value={category} onChange={(e) => setCategory(e.target.value)}><option>Booking</option><option>Payments</option><option>Technical</option><option>Account</option><option>Other</option></Select></Field>
+          <Field label="Message"><Textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Describe your issue…" required /></Field>
           <Button type="submit">Submit ticket</Button>
         </form>
+        <p className="mt-2 text-xs text-ink-muted">Your request goes straight to our support team's inbox — replies appear right here (simulated).</p>
       </Card>
+      <MyTickets requester="client" requesterId={client.id} />
     </div>
+  );
+}
+
+// Shared cross-portal ticket list (client & therapist portals, spec §17–20).
+export function MyTickets({ requester, requesterId }: { requester: "client" | "therapist"; requesterId: string }) {
+  const tickets = useAdminStore((s) => s.tickets).filter((t) => t.requester === requester && t.requesterId === requesterId);
+  if (tickets.length === 0) return null;
+  return (
+    <Card className="mt-6 p-5">
+      <h2 className="font-heading text-lg font-bold">Your requests</h2>
+      <div className="mt-3 space-y-2">
+        {tickets.map((t) => {
+          const visible = t.messages.filter((m) => !m.internal);
+          const last = visible[visible.length - 1];
+          return (
+            <div key={t.id} className="rounded-xl border border-[color:var(--border)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium">{t.subject}</p>
+                <StatusIndicator status={t.status} />
+              </div>
+              <p className="text-xs text-ink-muted">{t.id} · {t.category} · {relativeTime(t.createdAt)}</p>
+              {last && <p className="mt-2 rounded-lg bg-sage-50 p-2.5 text-sm dark:bg-white/5"><span className="text-xs font-medium text-ink-muted">{last.author}:</span> {last.text}</p>}
+            </div>
+          );
+        })}
+      </div>
+    </Card>
   );
 }
 

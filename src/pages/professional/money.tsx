@@ -7,6 +7,8 @@ import {
 import { PageTitle, StatCard, BarChart, InfoRow, CardSection, DataTable, type Column } from "@/components/kit";
 import { Button, Badge, Card, Tabs, StatusIndicator, Field, Input, Select, Switch, EmptyState, SegmentedControl, cn } from "@/components/ui";
 import { useStore } from "@/lib/store";
+import { useAdminStore } from "@/lib/adminStore";
+import { MyTickets } from "@/pages/client/misc";
 import { DEMO_THERAPIST, PAYOUTS, PLATFORM_COMMISSION_PCT } from "@/lib/mockData";
 import { formatMoney, formatDateInZone, relativeTime } from "@/lib/utils";
 import type { Payout } from "@/lib/types";
@@ -161,6 +163,20 @@ const PRO_FAQS = [
 export function SupportPage() {
   const [open, setOpen] = useState<number | null>(0);
   const { pushToast } = useStore();
+  const createTicket = useAdminStore((s) => s.createTicket);
+  const [topic, setTopic] = useState("Payouts");
+  const [message, setMessage] = useState("");
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const t = createTicket({
+      requester: "therapist", requesterId: me.id, requesterName: me.displayName,
+      subject: topic, category: topic,
+      queue: topic === "Payouts" ? "finance" : topic === "Verification" ? "verification" : topic === "Technical" ? "technical" : "therapist",
+      messages: [{ id: `m_${Date.now()}`, author: me.displayName, authorRole: "therapist", text: message, at: new Date().toISOString() }],
+    });
+    setMessage(""); setTopic("Payouts");
+    pushToast({ title: `Request ${t.id} submitted — we'll reply here`, variant: "success" });
+  };
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <PageTitle title="Help & support" subtitle="Resources for your practice." />
@@ -178,12 +194,14 @@ export function SupportPage() {
       </div>
       <Card className="p-5">
         <h3 className="font-heading font-bold">Submit a request</h3>
-        <form onSubmit={(e) => { e.preventDefault(); pushToast({ title: "Request submitted (simulated)", variant: "success" }); }} className="mt-3 space-y-3">
-          <Field label="Topic"><Select><option>Payouts</option><option>Verification</option><option>Profile</option><option>Technical</option><option>Other</option></Select></Field>
-          <Field label="Message"><textarea rows={4} className="w-full rounded-xl border border-[color:var(--border)] bg-transparent p-3 text-sm" placeholder="How can we help?" /></Field>
+        <form onSubmit={submit} className="mt-3 space-y-3">
+          <Field label="Topic"><Select value={topic} onChange={(e) => setTopic(e.target.value)}><option>Payouts</option><option>Verification</option><option>Profile</option><option>Technical</option><option>Other</option></Select></Field>
+          <Field label="Message"><textarea rows={4} value={message} onChange={(e) => setMessage(e.target.value)} className="w-full rounded-xl border border-[color:var(--border)] bg-transparent p-3 text-sm" placeholder="How can we help?" required /></Field>
           <Button type="submit">Submit</Button>
         </form>
+        <p className="mt-2 text-xs text-ink-muted">Routed to the right admin queue — payout requests go to finance. Replies appear here (simulated).</p>
       </Card>
+      <MyTickets requester="therapist" requesterId={me.id} />
     </div>
   );
 }

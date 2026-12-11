@@ -4,9 +4,11 @@ export { Analytics, Acquisition } from "./overview";
 // Verification / applications
 export { Applications, ApplicationDetail, Verification } from "./verification";
 // People
-export { Therapists, Clients, Permissions } from "./people";
+export { Permissions } from "./people";
+export { Clients, ClientDetail, Therapists, TherapistDetail } from "./directory";
 // Operations
-export { Appointments, Reviews, Complaints, Support } from "./operations";
+export { Appointments, Reviews, Complaints } from "./operations";
+export { Support } from "./support";
 // Finance
 export { Payments, Refunds, Payouts, Commissions, Pricing } from "./finance";
 // Config / governance
