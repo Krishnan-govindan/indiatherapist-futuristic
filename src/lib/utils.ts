@@ -84,6 +84,67 @@ export function guessTimezone(): string {
   }
 }
 
+// The calendar date (yyyy-mm-dd) that a UTC instant falls on, in a given zone.
+// Changing the zone can change the date (spec §3.7), so slot lists must group by
+// this value, not by the therapist's calendar date.
+export function localCalendarDate(iso: string, timeZone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date(iso));
+    const y = parts.find((p) => p.type === "year")?.value ?? "1970";
+    const m = parts.find((p) => p.type === "month")?.value ?? "01";
+    const d = parts.find((p) => p.type === "day")?.value ?? "01";
+    return `${y}-${m}-${d}`;
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+
+// A long, human label for a local calendar date key (e.g. "Sat, 13 Dec 2026"),
+// rendered from a representative instant so it is locale/zone consistent.
+export function localDateHeading(iso: string, timeZone: string): string {
+  return formatInZone(iso, timeZone, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+
+// Group available slots by the viewer's local calendar date (spec §3.7, §3.10).
+export interface SlotGroup {
+  dateKey: string; // yyyy-mm-dd in the viewer's zone
+  heading: string; // human label
+  slots: { startISO: string; durationMinutes: number; available: boolean }[];
+}
+export function groupSlotsByLocalDate(
+  slots: { startISO: string; durationMinutes: number; available: boolean }[],
+  timeZone: string
+): SlotGroup[] {
+  const map = new Map<string, SlotGroup>();
+  for (const s of slots) {
+    const dateKey = localCalendarDate(s.startISO, timeZone);
+    if (!map.has(dateKey)) map.set(dateKey, { dateKey, heading: localDateHeading(s.startISO, timeZone), slots: [] });
+    map.get(dateKey)!.slots.push(s);
+  }
+  return [...map.values()].sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+}
+
+// Booking-window validation: is an instant within [minNoticeH, horizonDays]?
+export function withinBookingWindow(iso: string, minNoticeHours = 2, horizonDays = 60): boolean {
+  const ms = new Date(iso).getTime();
+  const now = Date.now();
+  return ms >= now + minNoticeHours * 3600000 && ms <= now + horizonDays * 86400000;
+}
+
+// Appointment conflict detection — do two [start, start+dur) intervals overlap?
+export function appointmentsOverlap(aStartISO: string, aDur: number, bStartISO: string, bDur: number): boolean {
+  const aS = new Date(aStartISO).getTime();
+  const aE = aS + aDur * 60000;
+  const bS = new Date(bStartISO).getTime();
+  const bE = bS + bDur * 60000;
+  return aS < bE && bS < aE;
+}
+
 export function relativeTime(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const abs = Math.abs(diff);

@@ -90,7 +90,15 @@ const THERAPIST_NOTIFS = [
   { id: "4", icon: ShieldCheck, title: "Verification complete", body: "Your credentials are verified.", when: new Date(Date.now() - 5 * 86400_000).toISOString(), read: true },
 ];
 export function Notifications() {
-  const [items, setItems] = useState(THERAPIST_NOTIFS);
+  // Merge live therapist-audience notifications (e.g. new bookings) from the shared
+  // store so cross-role events surface here too (spec §17, §19).
+  const storeNotifs = useStore((s) => s.notifications.filter((n) => n.audience === "therapist"));
+  const [read, setRead] = useState<Record<string, boolean>>({});
+  const items = [
+    ...storeNotifs.map((n) => ({ id: n.id, icon: Bell, title: n.title, body: n.body ?? "", when: n.createdAt, read: read[n.id] ?? n.read })),
+    ...THERAPIST_NOTIFS.map((n) => ({ ...n, read: read[n.id] ?? n.read })),
+  ];
+  const setItems = (updater: typeof items) => setRead(Object.fromEntries(updater.map((i) => [i.id, i.read])));
   return (
     <div className="mx-auto max-w-2xl">
       <div className="mb-4 flex items-center justify-between"><PageTitle title="Notifications" /><Button size="sm" variant="ghost" onClick={() => setItems(items.map((i) => ({ ...i, read: true })))}><CheckCheck className="h-4 w-4" /> Mark all read</Button></div>

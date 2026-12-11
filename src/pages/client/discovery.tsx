@@ -26,17 +26,18 @@ function recommendFor(concerns: string[], langs: string[], n = 4) {
 
 export function Home() {
   const navigate = useNavigate();
-  const { client, appointments, currency, country } = useStore();
+  const { client, appointments, currency, timezone } = useStore();
   const [q, setQ] = useState("");
   const prefs = client.preferences;
-  const tz = client.timezone;
+  const tz = timezone;
 
-  const upcoming = appointments.filter((a) => a.status === "upcoming").sort((a, b) => +new Date(a.startISO) - +new Date(b.startISO));
+  const mine = appointments.filter((a) => a.clientId === client.id);
+  const upcoming = mine.filter((a) => a.status === "upcoming").sort((a, b) => +new Date(a.startISO) - +new Date(b.startISO));
   const next = upcoming[0];
   const recommended = useMemo(() => recommendFor(prefs?.concerns ?? ["anxiety"], prefs?.preferredLanguages ?? ["en"]), [prefs]);
   const recentlyViewed = client.recentlyViewedIds.map(getTherapist).filter(Boolean);
   const saved = client.savedTherapistIds.map(getTherapist).filter(Boolean);
-  const completed = appointments.filter((a) => a.status === "completed");
+  const completed = mine.filter((a) => a.status === "completed");
 
   const nextTherapist = next ? getTherapist(next.therapistId) : null;
   const cd = next ? countdown(next.startISO) : null;
@@ -133,7 +134,7 @@ export function Home() {
                 <Card key={a.id} className="flex items-center gap-3 p-3">
                   <Avatar src={t?.photoUrl} name={t?.displayName ?? ""} size={40} />
                   <div className="flex-1"><p className="text-sm font-medium">{t?.displayName}</p><p className="text-xs text-ink-muted">{formatDateInZone(a.startISO, tz)} · completed</p></div>
-                  <Button size="sm" variant="outline" onClick={() => navigate(`/client/booking?t=${a.therapistId}`)}><RefreshCw className="h-3.5 w-3.5" /> Rebook</Button>
+                  <Button size="sm" variant="outline" onClick={() => navigate(`/client/booking?t=${a.therapistId}&type=${a.sessionType}&dur=${a.durationMinutes}`)}><RefreshCw className="h-3.5 w-3.5" /> Rebook</Button>
                 </Card>
               );
             })}
@@ -228,9 +229,9 @@ export function Matching() {
 
 export function Compare() {
   const navigate = useNavigate();
-  const { comparison, toggleCompare, currency, country } = useStore();
+  const { comparison, toggleCompare, currency, timezone } = useStore();
   const therapists = comparison.map(getTherapist).filter(Boolean);
-  const tz = countryByCode(country)?.timezone ?? "Asia/Kolkata";
+  const tz = timezone;
 
   if (therapists.length === 0) {
     return <EmptyState icon={Star} title="Nothing to compare yet" description="Select up to three therapists using the compare button on their cards." action={<Button onClick={() => navigate("/client/explore")}>Explore therapists</Button>} />;

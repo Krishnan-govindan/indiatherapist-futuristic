@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import {
   BadgeCheck, Bookmark, BookmarkCheck, Globe2, Languages as LangIcon, GraduationCap,
@@ -7,9 +7,10 @@ import {
 import { getTherapist } from "@/lib/mockData";
 import { useStore } from "@/lib/store";
 import { concernLabel, languageLabel, CATEGORY_LABELS, CATEGORY_SCOPE, countryByCode, COUNTRIES } from "@/lib/taxonomy";
-import { formatMoney, formatDateInZone, formatTimeInZone } from "@/lib/utils";
+import { formatMoney, formatDateInZone, formatTimeInZone, relativeTime } from "@/lib/utils";
 import { isEligible } from "@/lib/services";
-import { Avatar, Badge, Button, Card, RatingStars, Modal, ConfirmDialog, cn } from "@/components/ui";
+import { therapistReviewData } from "@/lib/reviews";
+import { Avatar, Badge, Button, Card, RatingStars, Modal, ConfirmDialog, Select, cn } from "@/components/ui";
 import { CredentialBadge } from "@/components/therapist";
 import { CrisisBanner } from "@/components/common";
 
@@ -17,12 +18,15 @@ export function TherapistProfile() {
   const { slug } = useParams();
   const navigate = useNavigate();
   const t = getTherapist(slug ?? "");
-  const { client, toggleSaved, addRecentlyViewed, reviews, currency, country } = useStore();
+  const { client, toggleSaved, addRecentlyViewed, reviews, currency, country, timezone } = useStore();
   const [duration, setDuration] = useState<number>(60);
   const [sessionType, setSessionType] = useState<"individual" | "couples">("individual");
   const [badgeModal, setBadgeModal] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const [reviewFilter, setReviewFilter] = useState<"all" | "5" | "4" | "3" | "2" | "1" | "text">("all");
+  const [reviewSort, setReviewSort] = useState<"recent" | "high" | "low">("recent");
+  const [reviewsShown, setReviewsShown] = useState(5);
 
   useEffect(() => { if (t) addRecentlyViewed(t.id); }, [t?.id]);
 
@@ -39,9 +43,20 @@ export function TherapistProfile() {
   const saved = client.savedTherapistIds.includes(t.id);
   const pricing = t.pricing.find((p) => p.duration === duration) ?? t.pricing[0];
   const fee = sessionType === "couples" ? pricing.couplesFeeUSD ?? pricing.individualFeeUSD : pricing.individualFeeUSD;
-  const tz = countryByCode(country)?.timezone ?? "Asia/Kolkata";
+  const tz = timezone;
   const eligible = isEligible(t, country);
-  const therapistReviews = reviews.filter((r) => r.therapistId === t.id && r.state === "published");
+
+  const reviewData = useMemo(() => therapistReviewData(t, reviews), [t.id, reviews]);
+  const filteredReviews = useMemo(() => {
+    let cards = reviewData.cards;
+    if (reviewFilter === "text") cards = cards.filter((r) => !!r.text);
+    else if (reviewFilter !== "all") cards = cards.filter((r) => Math.round(r.overall) === Number(reviewFilter));
+    const sorted = [...cards];
+    if (reviewSort === "recent") sorted.sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+    else if (reviewSort === "high") sorted.sort((a, b) => b.overall - a.overall);
+    else sorted.sort((a, b) => a.overall - b.overall);
+    return sorted;
+  }, [reviewData, reviewFilter, reviewSort]);
 
   const book = () => navigate(`/client/booking?t=${t.id}&type=${sessionType}&dur=${duration}`);
 
@@ -155,25 +170,82 @@ export function TherapistProfile() {
           </Card>
 
           {/* Reviews */}
-          <Card className="p-6">
+          <Card className="p-6" id="reviews">
             <div className="flex items-center justify-between">
               <h2 className="font-heading text-xl font-bold">Verified-session reviews</h2>
-              <RatingStars value={t.rating} count={t.reviewCount} showNew={t.isNew} />
+              <RatingStars value={reviewData.average} count={reviewData.count} showNew={t.isNew} />
             </div>
-            {t.isNew ? (
-              <p className="mt-4 text-sm text-ink-muted">This therapist is new to India Therapist and doesn't have reviews yet.</p>
-            ) : therapistReviews.length === 0 ? (
-              <p className="mt-4 text-sm text-ink-muted">Reviews from verified sessions will appear here once published.</p>
+
+            {t.isNew || reviewData.count === 0 ? (
+              <p className="mt-4 rounded-lg bg-sage-50 p-3 text-sm text-ink-muted dark:bg-white/5">
+                {t.isNew ? "This therapist is new to India Therapist and doesn't have reviews yet." : "Reviews from verified sessions will appear here once published."}
+              </p>
             ) : (
-              <div className="mt-4 space-y-4">
-                {therapistReviews.slice(0, 5).map((r) => (
-                  <div key={r.id} className="border-b border-[color:var(--border)] pb-4 last:border-0">
-                    <div className="flex items-center justify-between"><RatingStars value={r.overall} size={13} /><span className="text-xs text-ink-muted">Verified session</span></div>
-                    {r.text && <p className="mt-2 text-sm text-ink-soft dark:text-sage-100">“{r.text}”</p>}
-                    <p className="mt-1 text-xs text-ink-muted">{r.anonymous ? "Anonymous client" : "Client"}</p>
+              <>
+                {/* Summary: average + distribution */}
+                <div className="mt-5 grid gap-5 sm:grid-cols-[auto_1fr] sm:items-center">
+                  <div className="text-center sm:pr-5 sm:border-r sm:border-[color:var(--border)]">
+                    <p className="font-heading text-4xl font-bold text-forest-700 dark:text-sage-100">{reviewData.average.toFixed(1)}</p>
+                    <RatingStars value={reviewData.average} size={14} />
+                    <p className="mt-1 text-xs text-ink-muted">{reviewData.count} verified reviews</p>
                   </div>
-                ))}
-              </div>
+                  <div className="space-y-1.5">
+                    {([5, 4, 3, 2, 1] as const).map((s) => {
+                      const n = reviewData.distribution[s];
+                      const pct = reviewData.count ? Math.round((n / reviewData.count) * 100) : 0;
+                      return (
+                        <button key={s} onClick={() => { setReviewFilter(String(s) as any); setReviewsShown(5); }} className="flex w-full items-center gap-2 text-left">
+                          <span className="w-6 shrink-0 text-xs text-ink-muted">{s}★</span>
+                          <span className="h-2 flex-1 overflow-hidden rounded-full bg-ink/10 dark:bg-white/10"><span className="block h-full rounded-full bg-warning" style={{ width: `${pct}%` }} /></span>
+                          <span className="w-8 shrink-0 text-right text-xs text-ink-muted">{n}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Filter / sort */}
+                <div className="mt-5 flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {([["all", "All"], ["5", "5★"], ["4", "4★"], ["3", "3★"], ["2", "2★"], ["1", "1★"], ["text", "With comments"]] as const).map(([v, label]) => (
+                      <button key={v} onClick={() => { setReviewFilter(v); setReviewsShown(5); }} className={cn("rounded-lg border px-2.5 py-1 text-xs font-medium", reviewFilter === v ? "border-forest bg-forest text-white" : "border-[color:var(--border)] text-ink-muted hover:border-forest/40")}>{label}</button>
+                    ))}
+                  </div>
+                  <div className="ml-auto w-40"><Select value={reviewSort} onChange={(e) => setReviewSort(e.target.value as any)} className="h-9 py-1.5 text-xs"><option value="recent">Most recent</option><option value="high">Highest rating</option><option value="low">Lowest rating</option></Select></div>
+                </div>
+
+                {/* Cards */}
+                {filteredReviews.length === 0 ? (
+                  <p className="mt-4 rounded-lg bg-sage-50 p-3 text-sm text-ink-muted dark:bg-white/5">No reviews match this filter yet.</p>
+                ) : (
+                  <div className="mt-4 space-y-4">
+                    {filteredReviews.slice(0, reviewsShown).map((r) => (
+                      <div key={r.id} className="border-b border-[color:var(--border)] pb-4 last:border-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <RatingStars value={r.overall} size={13} />
+                          <span className="inline-flex items-center gap-1 text-xs text-ink-muted"><BadgeCheck className="h-3.5 w-3.5 text-forest" /> Verified session</span>
+                        </div>
+                        {r.text && <p className="mt-2 text-sm text-ink-soft dark:text-sage-100">“{r.text}”</p>}
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
+                          <span>{r.anonymous ? "Anonymous client" : "Verified client"}</span>
+                          <span aria-hidden>·</span>
+                          <span>{relativeTime(r.createdAt)}</span>
+                          {r.serviceTag && (<><span aria-hidden>·</span><span>{r.serviceTag}</span></>)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {filteredReviews.length > reviewsShown && (
+                  <button onClick={() => setReviewsShown((n) => n + 10)} className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-forest-600 hover:underline">
+                    Load more reviews <ChevronDown className="h-4 w-4" />
+                  </button>
+                )}
+                {reviewData.sampled && filteredReviews.length <= reviewsShown && (
+                  <p className="mt-3 text-xs text-ink-faint">Showing a representative sample of {reviewData.count} verified reviews.</p>
+                )}
+              </>
             )}
             <p className="mt-4 rounded-lg bg-sage-50 p-3 text-xs text-ink-muted dark:bg-white/5">Reviews are context, not proof of clinical suitability. Reviewer identities are never revealed and therapists cannot confirm a therapeutic relationship.</p>
           </Card>

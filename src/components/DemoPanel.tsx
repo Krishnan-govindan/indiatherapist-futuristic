@@ -4,6 +4,7 @@ import { useStore } from "@/lib/store";
 import type { UserRole, PaymentScenario } from "@/lib/types";
 import { COUNTRIES, CURRENCIES } from "@/lib/taxonomy";
 import { Button, Select, Field, cn, SegmentedControl, Badge } from "./ui";
+import { TimezoneSelect } from "./region";
 
 const ROLE_ROUTES: Record<UserRole, string> = {
   guest: "/",
@@ -37,7 +38,7 @@ const PAYMENT_SCENARIOS: { value: PaymentScenario; label: string }[] = [
 
 export function DemoPanel() {
   const navigate = useNavigate();
-  const { role, setRole, theme, toggleTheme, country, setCountry, currency, setCurrency, paymentScenario, setPaymentScenario, demoPanelOpen, setDemoPanel, resetDemo } = useStore();
+  const { role, setRole, theme, toggleTheme, country, setCountry, currency, setCurrency, timezone, setTimezone, paymentScenario, setPaymentScenario, demoPanelOpen, setDemoPanel, resetDemo } = useStore();
 
   const switchRole = (r: UserRole) => {
     setRole(r);
@@ -113,6 +114,10 @@ export function DemoPanel() {
                   </Select>
                 </Field>
               </div>
+
+              <Field label="Timezone" hint="Drives every appointment date & time across the app.">
+                <TimezoneSelect value={timezone} onChange={(tz) => setTimezone(tz, true)} compact />
+              </Field>
 
               <Field label="Payment scenario" hint="Controls the simulated checkout outcome.">
                 <Select value={paymentScenario} onChange={(e) => setPaymentScenario(e.target.value as PaymentScenario)}>

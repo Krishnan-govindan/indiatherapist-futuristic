@@ -5,10 +5,11 @@ import {
   MessageSquare, Wifi, WifiOff, AlertTriangle, Camera, ShieldCheck, Clock, RefreshCw, Star,
   CheckCircle2, Send, Users, Loader2, Download,
 } from "lucide-react";
-import { Button, Badge, Card, Tabs, StatusIndicator, EmptyState, Avatar, Field, Textarea, ConfirmDialog, RadioGroup, cn } from "@/components/ui";
+import { Button, Badge, Card, Tabs, StatusIndicator, EmptyState, Avatar, Field, Textarea, ConfirmDialog, RadioGroup, Checkbox, cn } from "@/components/ui";
 import { getTherapist } from "@/lib/mockData";
-import { useStore } from "@/lib/store";
-import { formatDateInZone, formatTimeInZone, formatDateTimeInZone, countdown, endTimeISO } from "@/lib/utils";
+import { useStore, ACTIVE_THERAPIST_ID } from "@/lib/store";
+import { formatDateInZone, formatTimeInZone, formatDateTimeInZone, countdown, tzAbbrev, localCalendarDate, groupSlotsByLocalDate } from "@/lib/utils";
+import { timezoneLabel } from "@/lib/timezones";
 import { getSlots, nextAvailableDates } from "@/lib/services";
 import type { Appointment, AppointmentSlot, Review } from "@/lib/types";
 
@@ -18,11 +19,12 @@ function statusLabel(a: Appointment): string {
 
 function ApptCard({ a }: { a: Appointment }) {
   const navigate = useNavigate();
-  const { client } = useStore();
+  const { timezone } = useStore();
   const t = getTherapist(a.therapistId);
   if (!t) return null;
-  const tz = client.timezone;
+  const tz = timezone;
   const joinable = a.status === "upcoming" && new Date(a.startISO).getTime() - Date.now() < 15 * 60000;
+  const rebookQuery = `/client/booking?t=${a.therapistId}&type=${a.sessionType}&dur=${a.durationMinutes}`;
   return (
     <Card className="p-4">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -33,8 +35,8 @@ function ApptCard({ a }: { a: Appointment }) {
             <StatusIndicator status={a.status} label={statusLabel(a)} />
             <StatusIndicator status={a.paymentStatus} />
           </div>
-          <p className="mt-1 text-sm text-ink-muted"><CalendarClock className="mr-1 inline h-3.5 w-3.5" />{formatDateInZone(a.startISO, tz)} · {formatTimeInZone(a.startISO, tz)} · {a.durationMinutes}m {a.sessionType}</p>
-          <p className="text-xs text-ink-faint">{tz.replace("_", " ")}</p>
+          <p className="mt-1 text-sm text-ink-muted"><CalendarClock className="mr-1 inline h-3.5 w-3.5" />{formatDateInZone(a.startISO, tz)} · {formatTimeInZone(a.startISO, tz)} {tzAbbrev(tz)} · {a.durationMinutes}m {a.sessionType}</p>
+          <p className="text-xs text-ink-faint">{timezoneLabel(tz)}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {joinable && <Button size="sm" onClick={() => navigate(`/client/sessions/${a.id}/waiting-room`)}><VideoIcon className="h-4 w-4" /> Join</Button>}
@@ -45,7 +47,7 @@ function ApptCard({ a }: { a: Appointment }) {
             </>
           )}
           {a.status === "completed" && !a.reviewId && <Button size="sm" variant="outline" onClick={() => navigate(`/client/sessions/${a.id}/review`)}><Star className="h-4 w-4" /> Review</Button>}
-          {(a.status === "completed" || a.status === "cancelled") && <Button size="sm" variant="outline" onClick={() => navigate(`/client/booking?t=${a.therapistId}`)}><RefreshCw className="h-4 w-4" /> Rebook</Button>}
+          {(a.status === "completed" || a.status === "cancelled") && <Button size="sm" variant="outline" onClick={() => navigate(rebookQuery)}><RefreshCw className="h-4 w-4" /> Rebook</Button>}
           <Button size="sm" variant="ghost" onClick={() => navigate(`/client/sessions/${a.id}`)}>Details</Button>
         </div>
       </div>
@@ -54,13 +56,14 @@ function ApptCard({ a }: { a: Appointment }) {
 }
 
 export function Sessions() {
-  const { appointments } = useStore();
+  const { appointments, client } = useStore();
+  const mine = appointments.filter((a) => a.clientId === client.id); // client sees only their own (spec §20)
   const [tab, setTab] = useState("upcoming");
   const byStatus = {
-    upcoming: appointments.filter((a) => a.status === "upcoming"),
-    completed: appointments.filter((a) => a.status === "completed"),
-    cancelled: appointments.filter((a) => a.status === "cancelled"),
-    rescheduled: appointments.filter((a) => a.status === "rescheduled"),
+    upcoming: mine.filter((a) => a.status === "upcoming"),
+    completed: mine.filter((a) => a.status === "completed"),
+    cancelled: mine.filter((a) => a.status === "cancelled"),
+    rescheduled: mine.filter((a) => a.status === "rescheduled"),
   };
   const list = (byStatus as any)[tab] as Appointment[];
   return (
@@ -89,10 +92,11 @@ export function SessionDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const a = useAppt(id);
-  const { client } = useStore();
+  const { client, timezone } = useStore();
   const t = a ? getTherapist(a.therapistId) : null;
-  if (!a || !t) return <div className="py-16 text-center text-ink-muted">Session not found.</div>;
-  const tz = client.timezone;
+  // A client may only open their own appointment (spec §20)
+  if (!a || !t || a.clientId !== client.id) return <div className="py-16 text-center text-ink-muted">Session not found.</div>;
+  const tz = timezone;
   const joinable = a.status === "upcoming" && new Date(a.startISO).getTime() - Date.now() < 15 * 60000;
   return (
     <div className="mx-auto max-w-2xl">
@@ -105,8 +109,8 @@ export function SessionDetail() {
         </div>
         <hr className="my-5 border-[color:var(--border)]" />
         <div className="grid gap-3 text-sm sm:grid-cols-2">
-          <Detail label="Date & time">{formatDateTimeInZone(a.startISO, tz)}</Detail>
-          <Detail label="Timezone">{tz.replace("_", " ")}</Detail>
+          <Detail label="Date & time">{formatDateTimeInZone(a.startISO, tz)} ({tzAbbrev(tz)})</Detail>
+          <Detail label="Timezone">{timezoneLabel(tz)}</Detail>
           <Detail label="Duration">{a.durationMinutes} minutes</Detail>
           <Detail label="Type">{a.sessionType} (video)</Detail>
           <Detail label="Payment"><StatusIndicator status={a.paymentStatus} /></Detail>
@@ -117,7 +121,7 @@ export function SessionDetail() {
           {joinable && <Button onClick={() => navigate(`/client/sessions/${a.id}/waiting-room`)}><VideoIcon className="h-4 w-4" /> Join session</Button>}
           {a.status === "upcoming" && <><Button variant="outline" onClick={() => navigate(`/client/sessions/${a.id}/reschedule`)}>Reschedule</Button><Button variant="ghost" onClick={() => navigate(`/client/sessions/${a.id}/cancel`)}>Cancel</Button></>}
           {a.status === "completed" && !a.reviewId && <Button variant="outline" onClick={() => navigate(`/client/sessions/${a.id}/review`)}><Star className="h-4 w-4" /> Leave a review</Button>}
-          {(a.status === "completed" || a.status === "cancelled") && <Button variant="outline" onClick={() => navigate(`/client/booking?t=${a.therapistId}`)}><RefreshCw className="h-4 w-4" /> Rebook</Button>}
+          {(a.status === "completed" || a.status === "cancelled") && <Button variant="outline" onClick={() => navigate(`/client/booking?t=${a.therapistId}&type=${a.sessionType}&dur=${a.durationMinutes}`)}><RefreshCw className="h-4 w-4" /> Rebook</Button>}
         </div>
       </Card>
     </div>
@@ -131,31 +135,37 @@ export function Reschedule() {
   const { id } = useParams();
   const navigate = useNavigate();
   const a = useAppt(id);
-  const { client, rescheduleAppointment } = useStore();
+  const { client, timezone, rescheduleAppointment, therapistAvailability } = useStore();
   const t = a ? getTherapist(a.therapistId) : null;
-  const [dateISO, setDateISO] = useState("");
-  const [slots, setSlots] = useState<AppointmentSlot[]>([]);
+  const [allSlots, setAllSlots] = useState<AppointmentSlot[]>([]);
+  const [dateKey, setDateKey] = useState("");
   const [selected, setSelected] = useState("");
-  const dates = t ? nextAvailableDates(t.id, 10) : [];
-  useEffect(() => { if (dates.length && !dateISO) setDateISO(dates[0]); }, [dates]);
-  useEffect(() => { if (t && dateISO) getSlots(t.id, dateISO, a!.durationMinutes).then(setSlots); }, [t?.id, dateISO]);
-  if (!a || !t) return <div className="py-16 text-center text-ink-muted">Session not found.</div>;
-  const tz = client.timezone;
+  const therapistDates = t ? nextAvailableDates(t.id, 14) : [];
+  useEffect(() => {
+    if (!t) return;
+    const override = t.id === ACTIVE_THERAPIST_ID ? therapistAvailability : undefined;
+    Promise.all(therapistDates.map((d) => getSlots(t!.id, d, a!.durationMinutes, [], override))).then((arr) => setAllSlots(arr.flat()));
+  }, [t?.id, therapistAvailability]);
+  const groups = groupSlotsByLocalDate(allSlots, timezone);
+  useEffect(() => { if (groups.length && !groups.some((g) => g.dateKey === dateKey)) setDateKey(groups[0].dateKey); }, [allSlots, timezone]);
+  if (!a || !t || a.clientId !== client.id) return <div className="py-16 text-center text-ink-muted">Session not found.</div>;
+  const tz = timezone;
+  const current = groups.find((g) => g.dateKey === dateKey);
   return (
     <div className="mx-auto max-w-2xl">
       <Link to={`/client/sessions/${a.id}`} className="inline-flex items-center gap-1 text-sm text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" /> Back</Link>
       <h1 className="mt-3 font-heading text-2xl font-bold">Reschedule session</h1>
       <Card className="mt-4 p-5">
-        <p className="text-sm text-ink-muted">Current: <strong className="text-ink dark:text-sage-50">{formatDateTimeInZone(a.startISO, tz)}</strong> with {t.displayName}</p>
-        <div className="mt-3 rounded-xl bg-sage-50 p-3 text-xs text-ink-muted dark:bg-white/5"><ShieldCheck className="mr-1 inline h-3.5 w-3.5" /> Free to reschedule up to 24h before. No price difference for the same duration.</div>
+        <p className="text-sm text-ink-muted">Current: <strong className="text-ink dark:text-sage-50">{formatDateTimeInZone(a.startISO, tz)} ({tzAbbrev(tz)})</strong> with {t.displayName}</p>
+        <div className="mt-3 rounded-xl bg-sage-50 p-3 text-xs text-ink-muted dark:bg-white/5"><ShieldCheck className="mr-1 inline h-3.5 w-3.5" /> Free to reschedule up to 24h before. No price difference for the same duration. Times shown in {timezoneLabel(tz)}.</div>
       </Card>
       <Card className="mt-4 p-5">
         <p className="mb-2 text-sm font-medium">Pick a new time</p>
         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-          {dates.map((d) => <button key={d} onClick={() => setDateISO(d)} className={cn("shrink-0 rounded-xl border px-3 py-2 text-sm", dateISO === d ? "border-forest bg-forest text-white" : "border-[color:var(--border)]")}>{new Date(d + "T00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" })}</button>)}
+          {groups.map((g) => <button key={g.dateKey} onClick={() => setDateKey(g.dateKey)} className={cn("shrink-0 rounded-xl border px-3 py-2 text-sm", dateKey === g.dateKey ? "border-forest bg-forest text-white" : "border-[color:var(--border)]")}>{new Date(g.dateKey + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" })}</button>)}
         </div>
         <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {slots.filter((s) => s.available).map((s) => <button key={s.startISO} onClick={() => setSelected(s.startISO)} className={cn("rounded-xl border px-2 py-2.5 text-sm font-medium", selected === s.startISO ? "border-forest bg-forest text-white" : "border-[color:var(--border)]")}>{formatTimeInZone(s.startISO, tz)}</button>)}
+          {current?.slots.filter((s) => s.available).map((s) => <button key={s.startISO} onClick={() => setSelected(s.startISO)} className={cn("rounded-xl border px-2 py-2.5 text-sm font-medium", selected === s.startISO ? "border-forest bg-forest text-white" : "border-[color:var(--border)]")}>{formatTimeInZone(s.startISO, tz)}</button>)}
         </div>
         <Button className="mt-5 w-full" disabled={!selected} onClick={() => { rescheduleAppointment(a.id, selected); navigate(`/client/sessions/${a.id}`); }}>Confirm reschedule</Button>
       </Card>
@@ -355,13 +365,32 @@ export function ReviewSession() {
   const { id } = useParams();
   const navigate = useNavigate();
   const a = useAppt(id);
-  const { submitReview } = useStore();
+  const { client, submitReview, pushToast } = useStore();
   const t = a ? getTherapist(a.therapistId) : null;
   const [ratings, setRatings] = useState({ overall: 0, communication: 0, professionalism: 0, comfort: 0, scheduling: 0 });
   const [text, setText] = useState("");
   const [visibility, setVisibility] = useState("public");
   const [anonymous, setAnonymous] = useState(true);
-  if (!a || !t) return <div className="py-16 text-center text-ink-muted">Session not found.</div>;
+  const [consent, setConsent] = useState(false);
+  if (!a || !t || a.clientId !== client.id) return <div className="py-16 text-center text-ink-muted">Session not found.</div>;
+
+  // Only completed, not-yet-reviewed appointments are eligible (spec §5.4, Test 10)
+  if (a.status !== "completed") {
+    return (
+      <div className="mx-auto max-w-lg py-10">
+        <EmptyState icon={AlertTriangle} title="Not eligible for a review yet" description={`You can leave a verified-session review once this appointment is completed. Its current status is "${statusLabel(a)}".`} />
+        <div className="mt-4 text-center"><Button variant="outline" onClick={() => navigate("/client/sessions")}>Back to sessions</Button></div>
+      </div>
+    );
+  }
+  if (a.reviewId) {
+    return (
+      <div className="mx-auto max-w-lg py-10">
+        <EmptyState icon={CheckCircle2} title="You've already reviewed this session" description="Only one review per completed session is allowed. You can request an edit or removal from support." />
+        <div className="mt-4 text-center"><Button variant="outline" onClick={() => navigate("/client/sessions")}>Back to sessions</Button></div>
+      </div>
+    );
+  }
 
   const RatingRow = ({ label, k }: { label: string; k: keyof typeof ratings }) => (
     <div className="flex items-center justify-between">
@@ -371,9 +400,11 @@ export function ReviewSession() {
   );
 
   const submit = () => {
+    if (ratings.overall === 0) { pushToast({ title: "Please add an overall rating", variant: "warning" }); return; }
+    if (visibility === "public" && !consent) { pushToast({ title: "Please confirm consent to publish", variant: "warning" }); return; }
     const r: Review = {
       id: `rv_${Date.now()}`, therapistId: t.id, appointmentId: a.id,
-      overall: ratings.overall || 5, communication: ratings.communication || 5, professionalism: ratings.professionalism || 5, comfort: ratings.comfort || 5, scheduling: ratings.scheduling || 5,
+      overall: ratings.overall, communication: ratings.communication || ratings.overall, professionalism: ratings.professionalism || ratings.overall, comfort: ratings.comfort || ratings.overall, scheduling: ratings.scheduling || ratings.overall,
       text: text || undefined, anonymous, state: visibility === "public" ? "pending_moderation" : "submitted", createdAt: new Date().toISOString(),
     };
     submitReview(r);
@@ -400,7 +431,13 @@ export function ReviewSession() {
           <p className="mb-2 text-sm font-medium">Display preference</p>
           <RadioGroup value={visibility} onChange={setVisibility} options={[{ value: "public", label: "Public review", hint: "Shown after moderation. Your identity is never revealed." }, { value: "private", label: "Private feedback to the platform", hint: "Helps us improve; not shown publicly." }]} />
         </div>
-        {visibility === "public" && <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} className="h-4 w-4 accent-[#215B50]" /> Post anonymously</label>}
+        {visibility === "public" && (
+          <div className="mt-3 space-y-2">
+            <Checkbox checked={anonymous} onChange={setAnonymous} label="Post anonymously (recommended)" />
+            <Checkbox checked={consent} onChange={setConsent} label="I consent to this review being published publicly after moderation." />
+          </div>
+        )}
+        <div className="mt-4 rounded-lg bg-sage-50 p-3 text-xs text-ink-muted dark:bg-white/5"><ShieldCheck className="mr-1 inline h-3.5 w-3.5" /> Confidentiality reminder: never share diagnoses, medication, or private session details. Reviews are moderated before publishing.</div>
         <Button className="mt-5 w-full" size="lg" onClick={submit}>Submit</Button>
       </Card>
     </div>

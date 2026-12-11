@@ -1,15 +1,16 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
-  Send, Paperclip, ShieldCheck, Bell, CreditCard, Download, LifeBuoy, Search,
-  CheckCheck, Settings as SettingsIcon, Globe, Lock, Trash2, FileDown, Moon, Sun,
-  MessageSquare, CalendarClock, Receipt, AlertTriangle, ChevronRight, Phone,
+  Send, Paperclip, ShieldCheck, Bell, CreditCard, Download, Search,
+  CheckCheck, Settings as SettingsIcon, Globe, Trash2, FileDown, Moon, Sun,
+  MessageSquare, CalendarClock, Receipt, ChevronRight,
 } from "lucide-react";
-import { Button, Badge, Card, Avatar, Field, Input, Textarea, Select, Switch, Tabs, EmptyState, StatusIndicator, ConfirmDialog, SegmentedControl, Divider, cn } from "@/components/ui";
+import { Button, Badge, Card, Avatar, Field, Input, Textarea, Select, Switch, Tabs, EmptyState, StatusIndicator, ConfirmDialog, Divider, cn } from "@/components/ui";
 import { CrisisBanner } from "@/components/common";
+import { TimezoneSelect } from "@/components/region";
 import { useStore } from "@/lib/store";
-import { getTherapist, PAYMENTS, REFUNDS } from "@/lib/mockData";
-import { CRISIS_RESOURCES, LANGUAGES, COUNTRIES, CURRENCIES } from "@/lib/taxonomy";
+import { getTherapist } from "@/lib/mockData";
+import { LANGUAGES, COUNTRIES, CURRENCIES } from "@/lib/taxonomy";
 import { formatMoney, formatDateInZone, relativeTime } from "@/lib/utils";
 
 // --- Messages (spec §19) -----------------------------------------------------
@@ -72,22 +73,28 @@ export function Messages() {
 
 // --- Notifications (spec §30) ------------------------------------------------
 const NOTIF_ICON: Record<string, any> = { appointment_confirmation: CalendarClock, appointment_reminder: Bell, reschedule: CalendarClock, cancellation: CalendarClock, payment: Receipt, refund: Receipt, message: MessageSquare, platform: SettingsIcon, verification: CheckCheck };
+const NOTIF_ROUTE: Record<string, string> = { appointment_confirmation: "/client/sessions", appointment_reminder: "/client/sessions", reschedule: "/client/sessions", cancellation: "/client/sessions", payment: "/client/payments", refund: "/client/payments", message: "/client/messages", verification: "/client/notifications", platform: "/client/notifications" };
 export function Notifications() {
+  const navigate = useNavigate();
   const { notifications, markNotificationRead, markAllNotificationsRead } = useStore();
   const [tab, setTab] = useState("all");
-  const filtered = tab === "all" ? notifications : notifications.filter((n) => !n.read);
+  // A client sees only their own / platform-wide notifications (spec §20)
+  const hiddenFromClient = new Set(["therapist", "support_admin", "verification_admin", "finance_admin", "super_admin"]);
+  const mine = notifications.filter((n) => !hiddenFromClient.has(n.audience));
+  const filtered = tab === "all" ? mine : mine.filter((n) => !n.read);
+  const open = (id: string, category: string) => { markNotificationRead(id); const to = NOTIF_ROUTE[category]; if (to) navigate(to); };
   return (
     <div className="mx-auto max-w-2xl">
       <div className="mb-4 flex items-center justify-between">
         <h1 className="font-heading text-2xl font-bold">Notifications</h1>
         <Button size="sm" variant="ghost" onClick={markAllNotificationsRead}><CheckCheck className="h-4 w-4" /> Mark all read</Button>
       </div>
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: "all", label: "All" }, { value: "unread", label: "Unread", count: notifications.filter((n) => !n.read).length }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: "all", label: "All" }, { value: "unread", label: "Unread", count: mine.filter((n) => !n.read).length }]} />
       <div className="mt-4 space-y-2">
         {filtered.length === 0 ? <EmptyState icon={Bell} title="You're all caught up" description="No notifications to show." /> : filtered.map((n) => {
           const Icon = NOTIF_ICON[n.category] ?? Bell;
           return (
-            <button key={n.id} onClick={() => markNotificationRead(n.id)} className={cn("flex w-full items-start gap-3 rounded-xl border p-3.5 text-left", n.read ? "border-[color:var(--border)]" : "border-forest/30 bg-sage-50 dark:bg-forest/10")}>
+            <button key={n.id} onClick={() => open(n.id, n.category)} className={cn("flex w-full items-start gap-3 rounded-xl border p-3.5 text-left", n.read ? "border-[color:var(--border)]" : "border-forest/30 bg-sage-50 dark:bg-forest/10")}>
               <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg", n.read ? "bg-sage-100 text-ink-muted dark:bg-white/10" : "bg-forest/10 text-forest")}><Icon className="h-4 w-4" /></span>
               <div className="flex-1"><p className="text-sm font-medium">{n.title}</p>{n.body && <p className="text-sm text-ink-muted">{n.body}</p>}<p className="mt-0.5 text-xs text-ink-faint">{relativeTime(n.createdAt)}</p></div>
               {!n.read && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-forest" />}
@@ -101,21 +108,24 @@ export function Notifications() {
 
 // --- Payments (spec §13) -----------------------------------------------------
 export function Payments() {
-  const { currency, appointments } = useStore();
+  const { payments, refunds, client, timezone } = useStore();
   const [tab, setTab] = useState("history");
+  const myPayments = payments.filter((p) => p.clientId === client.id).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+  const paymentCurrency = (paymentId: string) => payments.find((p) => p.id === paymentId)?.currency;
+  const myRefunds = refunds.filter((r) => myPayments.some((p) => p.id === r.paymentId));
   return (
     <div className="mx-auto max-w-3xl">
       <h1 className="mb-1 font-heading text-2xl font-bold">Payments & billing</h1>
-      <p className="mb-5 text-ink-muted">Your receipts, refunds and payment methods.</p>
+      <p className="mb-5 text-ink-muted">Your receipts, refunds and payment methods. Each receipt keeps its original currency.</p>
       <Tabs value={tab} onChange={setTab} tabs={[{ value: "history", label: "History" }, { value: "refunds", label: "Refunds" }, { value: "methods", label: "Payment methods" }]} />
 
       {tab === "history" && (
         <div className="mt-4 space-y-2">
-          {PAYMENTS.slice(0, 10).map((p) => (
+          {myPayments.length === 0 ? <EmptyState icon={Receipt} title="No payments yet" description="Your session receipts will appear here." /> : myPayments.slice(0, 12).map((p) => (
             <Card key={p.id} className="flex items-center gap-3 p-3.5">
               <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-sage-100 text-forest dark:bg-white/10"><Receipt className="h-4 w-4" /></span>
-              <div className="flex-1"><p className="text-sm font-medium">Session payment</p><p className="text-xs text-ink-muted">{formatDateInZone(p.createdAt, "Asia/Kolkata")} · {p.method.toUpperCase()}</p></div>
-              <div className="text-right"><p className="font-semibold">{formatMoney(p.totalUSD, currency)}</p><StatusIndicator status={p.status} /></div>
+              <div className="flex-1"><p className="text-sm font-medium">Session payment</p><p className="text-xs text-ink-muted">{formatDateInZone(p.createdAt, timezone)} · {p.method.toUpperCase()}</p></div>
+              <div className="text-right"><p className="font-semibold">{formatMoney(p.totalUSD, p.currency)}</p><StatusIndicator status={p.status} /></div>
               <Button size="icon" variant="ghost"><Download className="h-4 w-4" /></Button>
             </Card>
           ))}
@@ -123,10 +133,10 @@ export function Payments() {
       )}
       {tab === "refunds" && (
         <div className="mt-4 space-y-2">
-          {REFUNDS.length === 0 ? <EmptyState icon={Receipt} title="No refunds" description="Refunds you receive will appear here." /> : REFUNDS.map((r) => (
+          {myRefunds.length === 0 ? <EmptyState icon={Receipt} title="No refunds" description="Refunds you receive will appear here." /> : myRefunds.map((r) => (
             <Card key={r.id} className="flex items-center gap-3 p-3.5">
-              <div className="flex-1"><p className="text-sm font-medium">Refund · {r.reason}</p><p className="text-xs text-ink-muted">{formatDateInZone(r.createdAt, "Asia/Kolkata")}</p></div>
-              <div className="text-right"><p className="font-semibold text-success">+{formatMoney(r.amountUSD, currency)}</p><StatusIndicator status={r.status} /></div>
+              <div className="flex-1"><p className="text-sm font-medium">Refund · {r.reason}</p><p className="text-xs text-ink-muted">{formatDateInZone(r.createdAt, timezone)}</p></div>
+              <div className="text-right"><p className="font-semibold text-success">+{formatMoney(r.amountUSD, paymentCurrency(r.paymentId) ?? "USD")}</p><StatusIndicator status={r.status} /></div>
             </Card>
           ))}
         </div>
@@ -185,9 +195,10 @@ export function Support() {
 
 // --- Settings (spec §30) -----------------------------------------------------
 export function Settings() {
-  const { theme, toggleTheme, country, setCountry, currency, setCurrency, client, resetDemo, pushToast } = useStore();
+  const { theme, toggleTheme, country, setCountry, currency, setCurrency, timezone, setTimezone, client, resetDemo, pushToast } = useStore();
   const [tab, setTab] = useState("profile");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [language, setLanguage] = useState(client.preferences?.preferredLanguages?.[0] ?? "en");
   const [notif, setNotif] = useState({ email: true, sms: false, push: true, reminders: true, marketing: false });
 
   return (
@@ -205,12 +216,16 @@ export function Settings() {
             </div>
           </Card>
           <Card className="p-5">
-            <h3 className="mb-3 font-heading font-bold">Region & language</h3>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Field label="Country"><Select value={country} onChange={(e) => setCountry(e.target.value)}>{COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.flag} {c.name}</option>)}</Select></Field>
-              <Field label="Currency"><Select value={currency} onChange={(e) => setCurrency(e.target.value)}>{CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}</Select></Field>
+            <h3 className="mb-1 font-heading font-bold">Region & language</h3>
+            <p className="mb-3 text-xs text-ink-muted">Each preference is independent — your country, language, currency and timezone can be any combination.</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Country of residence"><Select value={country} onChange={(e) => setCountry(e.target.value)}>{COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.flag} {c.name}</option>)}</Select></Field>
+              <Field label="Interface language"><Select value={language} onChange={(e) => setLanguage(e.target.value)}>{LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</Select></Field>
+              <Field label="Currency"><Select value={currency} onChange={(e) => setCurrency(e.target.value)}>{CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</Select></Field>
               <Field label="Theme"><Button variant="outline" className="w-full" onClick={toggleTheme}>{theme === "dark" ? <><Sun className="h-4 w-4" /> Light</> : <><Moon className="h-4 w-4" /> Dark</>}</Button></Field>
             </div>
+            <Field label="Timezone" className="mt-4"><TimezoneSelect value={timezone} onChange={(z) => setTimezone(z, true)} /></Field>
+            <p className="mt-2 text-xs text-ink-muted">All appointment dates & times display in this timezone. Your saved choice is kept on refresh.</p>
           </Card>
           <Button onClick={() => pushToast({ title: "Profile saved", variant: "success" })}>Save changes</Button>
         </div>

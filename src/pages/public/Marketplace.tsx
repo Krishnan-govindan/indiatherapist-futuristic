@@ -113,7 +113,7 @@ const EMPTY_FILTERS: SearchFilters = { availability: "any", gender: "any", feeRa
 export function Marketplace() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { client, country } = useStore();
+  const { client, country, timezone } = useStore();
 
   const [filters, setFilters] = useState<SearchFilters>(() => ({
     ...EMPTY_FILTERS,
@@ -138,7 +138,7 @@ export function Marketplace() {
     let active = true;
     setLoading(true);
     const timer = setTimeout(async () => {
-      const res = await searchTherapists({ ...filters, clientCountry: country }, sort, page, 12, client.preferences);
+      const res = await searchTherapists({ ...filters, clientCountry: country, clientTimezone: timezone }, sort, page, 12, client.preferences);
       if (!active) return;
       setItems(res.items);
       setTotal(res.total);
@@ -146,7 +146,7 @@ export function Marketplace() {
       setLoading(false);
     }, 180);
     return () => { active = false; clearTimeout(timer); };
-  }, [filters, sort, page, country, client.preferences]);
+  }, [filters, sort, page, country, timezone, client.preferences]);
 
   const totalPages = Math.max(1, Math.ceil(total / 12));
 

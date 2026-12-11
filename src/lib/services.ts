@@ -34,6 +34,7 @@ export interface SearchFilters {
   minRating?: number;
   acceptingOnly?: boolean;
   clientCountry?: string;
+  clientTimezone?: string; // the viewer's selected IANA zone (spec §3.10)
 }
 
 export type SortKey =
@@ -151,7 +152,9 @@ export async function searchTherapists(
 ): Promise<SearchResult> {
   await simulateNetwork(380);
   const interp = interpretQuery(filters.query ?? "");
-  const tz = filters.clientCountry ? filters.clientCountry : "Asia/Kolkata";
+  // "Available today/tomorrow" must be evaluated in the client's selected
+  // timezone, not the therapist's or the server's (spec §3.10, Test 23).
+  const tz = filters.clientTimezone || "Asia/Kolkata";
 
   let items = PUBLISHED_THERAPISTS.filter((t) => {
     if (!matchesText(t, interp)) return false;
@@ -171,7 +174,7 @@ export async function searchTherapists(
     if (filters.minRating && t.rating < filters.minRating) return false;
     if (filters.acceptingOnly && !t.acceptingNewClients) return false;
     if (filters.availability && filters.availability !== "any") {
-      const bucket = availabilityBucket(t.nextAvailableISO, "Asia/Kolkata");
+      const bucket = availabilityBucket(t.nextAvailableISO, tz);
       if (filters.availability === "today" && bucket !== "today") return false;
       if (filters.availability === "tomorrow" && !(bucket === "today" || bucket === "tomorrow")) return false;
       if (filters.availability === "week" && bucket === "later") return false;
@@ -194,7 +197,7 @@ export async function searchTherapists(
     s += interp.languages.filter((l) => t.languages.includes(l)).length * 4;
     if (interp.nri && t.nriExperience) s += 4;
     // eligibility, availability and suitability over popularity (spec §11)
-    const bucket = availabilityBucket(t.nextAvailableISO, "Asia/Kolkata");
+    const bucket = availabilityBucket(t.nextAvailableISO, tz);
     s += bucket === "today" ? 5 : bucket === "tomorrow" ? 3 : bucket === "week" ? 1 : 0;
     if (t.acceptingNewClients) s += 3;
     s += t.rating; // gentle tiebreak
@@ -330,27 +333,49 @@ function wallClockToUTC(y: number, mo: number, d: number, h: number, min: number
   return new Date(treated - offset * 60000).toISOString();
 }
 
+// Optional per-therapist availability override (spec §8 — therapist edits their
+// availability and the client booking view reflects it). Defaults fall back to
+// the seeded schedule.
+export interface AvailabilityOverride {
+  workdays?: number[];
+  workStart?: number;
+  workEnd?: number;
+  buffer?: number;
+  blocked?: string[]; // yyyy-mm-dd dates blocked off (therapist local)
+  minNoticeHours?: number;
+  horizonDays?: number;
+}
+
 export async function getSlots(
   therapistId: string,
   dateISO: string, // yyyy-mm-dd (therapist-local calendar date)
   durationMinutes: number,
-  bookedUTC: string[] = []
+  bookedUTC: string[] = [],
+  override?: AvailabilityOverride
 ): Promise<AppointmentSlot[]> {
   await simulateNetwork(300);
   const t = getTherapist(therapistId);
   const sched = THERAPIST_SCHEDULES[therapistId];
   if (!t || !sched) return [];
+
+  const workdays = override?.workdays ?? sched.workdays;
+  const workStart = override?.workStart ?? sched.workStart;
+  const workEnd = override?.workEnd ?? sched.workEnd;
+  const buffer = override?.buffer ?? sched.buffer;
+  const blockedDates = override?.blocked ?? sched.blocked ?? [];
+  const minNoticeMs = (override?.minNoticeHours ?? 2) * 3600000;
+  const maxHorizonMs = (override?.horizonDays ?? 60) * 86400000;
+
   const [y, mo, d] = dateISO.split("-").map((x) => parseInt(x, 10));
   const weekday = new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
-  if (!sched.workdays.includes(weekday)) return [];
+  if (!workdays.includes(weekday)) return [];
+  if (blockedDates.includes(dateISO)) return []; // therapist blocked this day (spec §8)
 
-  const step = durationMinutes + sched.buffer;
+  const step = durationMinutes + buffer;
   const slots: AppointmentSlot[] = [];
   const nowMs = Date.now();
-  const minNoticeMs = 2 * 3600000; // minimum booking notice
-  const maxHorizonMs = 60 * 86400000; // maximum booking horizon
 
-  for (let minutes = sched.workStart * 60; minutes + durationMinutes <= sched.workEnd * 60; minutes += step) {
+  for (let minutes = workStart * 60; minutes + durationMinutes <= workEnd * 60; minutes += step) {
     const h = Math.floor(minutes / 60);
     const m = minutes % 60;
     const startISO = wallClockToUTC(y, mo - 1, d, h, m, t.timezone);

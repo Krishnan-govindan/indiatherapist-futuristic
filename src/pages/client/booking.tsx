@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import {
-  ArrowLeft, ArrowRight, CalendarDays, Clock, CreditCard, Smartphone, Check, AlertTriangle,
-  ShieldCheck, Loader2, CheckCircle2, XCircle, RefreshCw, Download, CalendarPlus, Flame, LifeBuoy,
+  ArrowLeft, ArrowRight, Clock, CreditCard, Smartphone, Check, AlertTriangle,
+  ShieldCheck, Loader2, CheckCircle2, XCircle, RefreshCw, Download, CalendarPlus, Flame, LifeBuoy, Globe2,
 } from "lucide-react";
-import { Button, Badge, Card, Field, Input, Textarea, StepProgress, RadioGroup, cn } from "@/components/ui";
+import { Button, Card, Field, Input, Textarea, StepProgress, RadioGroup, cn } from "@/components/ui";
 import { getTherapist } from "@/lib/mockData";
-import { useStore } from "@/lib/store";
+import { useStore, ACTIVE_THERAPIST_ID } from "@/lib/store";
 import { getSlots, nextAvailableDates, simulatePayment, isEligible, eligibleAlternatives } from "@/lib/services";
-import { formatMoney, formatDateInZone, formatTimeInZone, formatDateTimeInZone, convertFromUSD } from "@/lib/utils";
+import { formatMoney, formatDateInZone, formatTimeInZone, formatDateTimeInZone, localCalendarDate, groupSlotsByLocalDate, tzAbbrev } from "@/lib/utils";
 import { countryByCode } from "@/lib/taxonomy";
+import { timezoneLabel } from "@/lib/timezones";
+import { TimezoneSelect } from "@/components/region";
 import type { AppointmentSlot } from "@/lib/types";
 import { TherapistCard } from "@/components/therapist";
 
@@ -18,38 +20,60 @@ const BOOKING_STEPS = ["Session", "Date & time", "Intake", "Review"];
 export function Booking() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { startBooking, bookingDraft, updateBooking, client, currency, country, pushToast } = useStore();
+  const { startBooking, bookingDraft, client, currency, country, timezone, setTimezone, pushToast, appointments, therapistAvailability } = useStore();
   const therapistId = params.get("t") ?? bookingDraft?.therapistId ?? "";
   const t = getTherapist(therapistId);
 
   const [step, setStep] = useState(0);
   const [sessionType, setSessionType] = useState<"individual" | "couples">((params.get("type") as any) || "individual");
   const [duration, setDuration] = useState<30 | 45 | 60 | 90>((Number(params.get("dur")) as any) || 60);
-  const [dateISO, setDateISO] = useState("");
-  const [slots, setSlots] = useState<AppointmentSlot[]>([]);
+  const [selectedDateKey, setSelectedDateKey] = useState("");
+  const [allSlots, setAllSlots] = useState<AppointmentSlot[]>([]);
   const [slotLoading, setSlotLoading] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState<string>("");
   const [conflicted, setConflicted] = useState<Set<string>>(new Set());
   const [intake, setIntake] = useState({ focus: "", first: "no", danger: "no" });
+  const [showTz, setShowTz] = useState(false);
 
-  const dates = useMemo(() => (t ? nextAvailableDates(t.id, 14) : []), [t?.id]);
-  const tz = client.timezone;
+  // Therapist-local calendar dates we pull availability for.
+  const therapistDates = useMemo(() => (t ? nextAvailableDates(t.id, 16) : []), [t?.id]);
+  // Already-reserved instants for this therapist (prevents double-booking, spec §10).
+  const booked = useMemo(
+    () => appointments.filter((a) => a.therapistId === therapistId && a.status === "upcoming").map((a) => a.startISO),
+    [appointments, therapistId]
+  );
+  const tz = timezone;
   const eligible = t ? isEligible(t, country) : true;
 
-  useEffect(() => { if (dates.length && !dateISO) setDateISO(dates[0]); }, [dates]);
   useEffect(() => {
-    if (!t || !dateISO) return;
-    setSlotLoading(true); setSelectedSlot("");
-    getSlots(t.id, dateISO, duration).then((s) => { setSlots(s); setSlotLoading(false); });
-  }, [t?.id, dateISO, duration]);
+    if (!t || !therapistDates.length) return;
+    setSlotLoading(true);
+    const override = t.id === ACTIVE_THERAPIST_ID ? therapistAvailability : undefined;
+    Promise.all(therapistDates.map((d) => getSlots(t.id, d, duration, booked, override)))
+      .then((arr) => { setAllSlots(arr.flat()); setSlotLoading(false); });
+  }, [t?.id, duration, therapistDates, therapistAvailability, booked.length]);
+
+  // Group every slot by the CLIENT's local calendar date (spec §3.7, §3.10).
+  const groups = useMemo(() => groupSlotsByLocalDate(allSlots, tz), [allSlots, tz]);
+
+  // Keep a valid selected date; preserve the chosen instant across tz changes (spec §3.9).
+  useEffect(() => {
+    if (!groups.length) { setSelectedDateKey(""); return; }
+    if (selectedSlot) {
+      const k = localCalendarDate(selectedSlot, tz);
+      if (groups.some((g) => g.dateKey === k)) { setSelectedDateKey(k); return; }
+    }
+    if (!groups.some((g) => g.dateKey === selectedDateKey)) setSelectedDateKey(groups[0].dateKey);
+  }, [groups, tz]);
 
   if (!t) return <div className="mx-auto max-w-xl py-16 text-center"><p className="text-ink-muted">Select a therapist to begin booking.</p><Link to="/client/explore" className="mt-4 inline-block"><Button>Explore therapists</Button></Link></div>;
 
   const pricing = t.pricing.find((p) => p.duration === duration) ?? t.pricing[0];
   const feeUSD = sessionType === "couples" ? pricing.couplesFeeUSD ?? pricing.individualFeeUSD : pricing.individualFeeUSD;
-  const taxUSD = feeUSD * 0.05;
+  const taxUSD = Math.round(feeUSD * 0.05 * 100) / 100;
   const totalUSD = feeUSD + taxUSD;
   const isHighDemand = (iso: string) => new Date(iso).getUTCHours() % 4 === 0;
+  const currentGroup = groups.find((g) => g.dateKey === selectedDateKey);
 
   const proceedFromTime = () => {
     if (isHighDemand(selectedSlot) && !conflicted.has(selectedSlot)) {
@@ -62,7 +86,9 @@ export function Booking() {
   };
 
   const toCheckout = () => {
-    startBooking({ therapistId: t.id, sessionType, durationMinutes: duration, dateISO, startISO: selectedSlot, intake });
+    // Carry the service-specific fee into the draft so checkout and the payment
+    // record stay consistent (spec §10, §15).
+    startBooking({ therapistId: t.id, sessionType, durationMinutes: duration, dateISO: selectedDateKey, startISO: selectedSlot, intake, feeUSD });
     navigate("/client/checkout");
   };
 
@@ -106,8 +132,11 @@ export function Booking() {
                 <RadioGroup columns={2} value={sessionType} onChange={(v) => setSessionType(v as any)} options={[{ value: "individual", label: "Individual", hint: "Just you" }, ...(t.couplesExperience ? [{ value: "couples" as const, label: "Couples", hint: "You and a partner" }] : [])]} />
               </div>
               <div className="mt-5">
-                <p className="mb-2 text-sm font-medium">Duration</p>
-                <div className="grid grid-cols-4 gap-2">{t.pricing.map((p) => <button key={p.duration} onClick={() => setDuration(p.duration)} className={cn("rounded-xl border px-2 py-3 text-sm font-medium", duration === p.duration ? "border-forest bg-forest text-white" : "border-[color:var(--border)]")}>{p.duration} min</button>)}</div>
+                <p className="mb-2 text-sm font-medium">Duration & price</p>
+                <div className="grid grid-cols-4 gap-2">{t.pricing.map((p) => {
+                  const f = sessionType === "couples" ? p.couplesFeeUSD ?? p.individualFeeUSD : p.individualFeeUSD;
+                  return <button key={p.duration} onClick={() => setDuration(p.duration)} className={cn("rounded-xl border px-2 py-3 text-center", duration === p.duration ? "border-forest bg-forest text-white" : "border-[color:var(--border)]")}><div className="text-sm font-medium">{p.duration} min</div><div className={cn("text-xs", duration === p.duration ? "text-white/80" : "text-ink-muted")}>{formatMoney(f, currency, { round: true })}</div></button>;
+                })}</div>
               </div>
               {sessionType === "couples" && <p className="mt-4 rounded-xl bg-sage-50 p-3 text-xs text-ink-muted dark:bg-white/5">For couples sessions you can invite a participant after booking. Private information is only shared with separate consent.</p>}
               <div className="mt-6 flex justify-end"><Button onClick={() => setStep(1)}>Continue <ArrowRight className="h-4 w-4" /></Button></div>
@@ -117,23 +146,34 @@ export function Booking() {
           {step === 1 && (
             <Card className="p-6">
               <h2 className="font-heading text-lg font-bold">Pick a date & time</h2>
-              <p className="mt-1 text-sm text-ink-muted">Times shown in your timezone ({tz.replace("_", " ")}). The therapist is in {t.timezone.split("/")[1]?.replace("_", " ")}.</p>
+              {/* Timezone banner + change action (spec §3.9) */}
+              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-sage-50 px-3 py-2 text-sm dark:bg-white/5">
+                <Globe2 className="h-4 w-4 shrink-0 text-forest" />
+                <span className="text-ink-soft dark:text-sage-100">All times are shown in your selected timezone — <strong>{timezoneLabel(tz)}</strong>.</span>
+                <button onClick={() => setShowTz((s) => !s)} className="font-medium text-forest-600 hover:underline">Change timezone</button>
+              </div>
+              {showTz && <div className="mt-2 max-w-sm"><TimezoneSelect value={tz} onChange={(z) => { setTimezone(z, true); setShowTz(false); }} /></div>}
+              <p className="mt-2 text-xs text-ink-muted">The therapist practises in {timezoneLabel(t.timezone)}.</p>
+
               <div className="mt-4 flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                {dates.map((d) => (
-                  <button key={d} onClick={() => setDateISO(d)} className={cn("shrink-0 rounded-xl border px-3 py-2 text-center text-sm", dateISO === d ? "border-forest bg-forest text-white" : "border-[color:var(--border)] hover:border-forest/40")}>
-                    <div className="text-xs opacity-80">{new Date(d + "T00:00").toLocaleDateString(undefined, { weekday: "short" })}</div>
-                    <div className="font-semibold">{new Date(d + "T00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" })}</div>
-                  </button>
-                ))}
+                {groups.map((g) => {
+                  const d = new Date(g.dateKey + "T12:00:00");
+                  return (
+                    <button key={g.dateKey} onClick={() => setSelectedDateKey(g.dateKey)} className={cn("shrink-0 rounded-xl border px-3 py-2 text-center text-sm", selectedDateKey === g.dateKey ? "border-forest bg-forest text-white" : "border-[color:var(--border)] hover:border-forest/40")}>
+                      <div className="text-xs opacity-80">{d.toLocaleDateString(undefined, { weekday: "short" })}</div>
+                      <div className="font-semibold">{d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}</div>
+                    </button>
+                  );
+                })}
               </div>
               <div className="mt-5">
                 {slotLoading ? (
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">{Array.from({ length: 8 }).map((_, i) => <div key={i} className="skeleton h-11 rounded-xl" />)}</div>
-                ) : slots.filter((s) => s.available && !conflicted.has(s.startISO)).length === 0 ? (
+                ) : !currentGroup || currentGroup.slots.filter((s) => s.available && !conflicted.has(s.startISO)).length === 0 ? (
                   <p className="rounded-xl bg-sage-50 p-4 text-sm text-ink-muted dark:bg-white/5">No available times on this day. Try another date.</p>
                 ) : (
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                    {slots.filter((s) => !conflicted.has(s.startISO)).map((s) => (
+                    {currentGroup.slots.filter((s) => !conflicted.has(s.startISO)).map((s) => (
                       <button key={s.startISO} disabled={!s.available} onClick={() => setSelectedSlot(s.startISO)} className={cn("relative rounded-xl border px-2 py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35", selectedSlot === s.startISO ? "border-forest bg-forest text-white" : "border-[color:var(--border)] hover:border-forest/40")}>
                         {formatTimeInZone(s.startISO, tz)}
                         {s.available && isHighDemand(s.startISO) && <Flame className="absolute -right-1 -top-1 h-3.5 w-3.5 text-warning" />}
@@ -165,8 +205,9 @@ export function Booking() {
               <div className="mt-4 space-y-3 text-sm">
                 <Row label="Session">{duration}-minute {sessionType} session (video)</Row>
                 <Row label="When">{formatDateTimeInZone(selectedSlot, tz)}</Row>
-                <Row label="Your timezone">{tz.replace("_", " ")}</Row>
-                <Row label="Therapist timezone">{formatTimeInZone(selectedSlot, t.timezone)} ({t.timezone.split("/")[1]?.replace("_", " ")})</Row>
+                <Row label="Your timezone">{timezoneLabel(tz)}</Row>
+                <Row label="Therapist's local time">{formatTimeInZone(selectedSlot, t.timezone)} ({tzAbbrev(t.timezone)})</Row>
+                <Row label="Ends">{formatTimeInZone(new Date(new Date(selectedSlot).getTime() + duration * 60000).toISOString(), tz)}</Row>
                 {intake.focus && <Row label="Focus">{intake.focus}</Row>}
               </div>
               <div className="mt-4 rounded-xl bg-sage-50 p-4 text-xs text-ink-muted dark:bg-white/5">
@@ -188,7 +229,7 @@ export function Booking() {
             <hr className="my-4 border-[color:var(--border)]" />
             <div className="space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-ink-muted">Session</span><span>{duration}m {sessionType}</span></div>
-              {selectedSlot && <div className="flex justify-between"><span className="text-ink-muted">When</span><span className="text-right">{formatDateInZone(selectedSlot, tz)}<br />{formatTimeInZone(selectedSlot, tz)}</span></div>}
+              {selectedSlot && <div className="flex justify-between"><span className="text-ink-muted">When</span><span className="text-right">{formatDateInZone(selectedSlot, tz)}<br />{formatTimeInZone(selectedSlot, tz)} {tzAbbrev(tz)}</span></div>}
               <div className="flex justify-between"><span className="text-ink-muted">Fee</span><span>{formatMoney(feeUSD, currency)}</span></div>
               <div className="flex justify-between"><span className="text-ink-muted">Taxes & fees</span><span>{formatMoney(taxUSD, currency)}</span></div>
             </div>
@@ -216,8 +257,8 @@ const PAY_METHODS = [
 
 export function Checkout() {
   const navigate = useNavigate();
-  const { bookingDraft, currency, paymentScenario, pushToast } = useStore();
-  const [method, setMethod] = useState("card");
+  const { bookingDraft, updateBooking, currency, timezone, paymentScenario, pushToast } = useStore();
+  const [method, setMethod] = useState<"card" | "upi" | "apple_pay" | "google_pay">("card");
   const [coupon, setCoupon] = useState("");
   const [applied, setApplied] = useState(0);
   const [processing, setProcessing] = useState(false);
@@ -228,14 +269,16 @@ export function Checkout() {
   }
 
   const pricing = t.pricing.find((p) => p.duration === bookingDraft.durationMinutes) ?? t.pricing[0];
-  const feeUSD = bookingDraft.sessionType === "couples" ? pricing.couplesFeeUSD ?? pricing.individualFeeUSD : pricing.individualFeeUSD;
+  const feeUSD = bookingDraft.feeUSD ?? (bookingDraft.sessionType === "couples" ? pricing.couplesFeeUSD ?? pricing.individualFeeUSD : pricing.individualFeeUSD);
   const discountUSD = applied;
-  const taxUSD = (feeUSD - discountUSD) * 0.05;
-  const totalUSD = feeUSD - discountUSD + taxUSD;
+  const taxUSD = Math.round((feeUSD - discountUSD) * 0.05 * 100) / 100;
+  const totalUSD = Math.round((feeUSD - discountUSD + taxUSD) * 100) / 100;
 
   const pay = async () => {
     if (processing) return; // duplicate-payment prevention
     setProcessing(true);
+    // Persist the exact amounts & method so the payment record and confirmation agree.
+    updateBooking({ feeUSD, discountUSD, taxUSD, totalUSD, method, couponCode: applied > 0 ? "WELCOME10" : undefined });
     const res = await simulatePayment(paymentScenario);
     setProcessing(false);
     navigate(`/client/payment-result?status=${res.status}&ref=${res.reference ?? ""}`);
@@ -251,7 +294,7 @@ export function Checkout() {
             <h2 className="font-heading font-bold">Payment method</h2>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {PAY_METHODS.map((m) => (
-                <button key={m.id} onClick={() => setMethod(m.id)} className={cn("flex items-center gap-3 rounded-xl border p-3 text-left", method === m.id ? "border-forest bg-sage-50 dark:bg-forest/10" : "border-[color:var(--border)] hover:border-forest/40")}>
+                <button key={m.id} onClick={() => setMethod(m.id as any)} className={cn("flex items-center gap-3 rounded-xl border p-3 text-left", method === m.id ? "border-forest bg-sage-50 dark:bg-forest/10" : "border-[color:var(--border)] hover:border-forest/40")}>
                   <m.icon className="h-5 w-5 text-forest" />
                   <div><p className="text-sm font-medium">{m.label}</p><p className="text-xs text-ink-muted">{m.note}</p></div>
                   {method === m.id && <Check className="ml-auto h-4 w-4 text-forest" />}
@@ -272,7 +315,7 @@ export function Checkout() {
             <h2 className="font-heading font-bold">Coupon</h2>
             <div className="mt-3 flex gap-2">
               <Input value={coupon} onChange={(e) => setCoupon(e.target.value)} placeholder="Enter code (try WELCOME10)" />
-              <Button variant="outline" onClick={() => { if (coupon.toUpperCase() === "WELCOME10") { setApplied(feeUSD * 0.1); pushToast({ title: "Coupon applied", variant: "success" }); } else pushToast({ title: "Invalid coupon", variant: "error" }); }}>Apply</Button>
+              <Button variant="outline" onClick={() => { if (coupon.toUpperCase() === "WELCOME10") { setApplied(Math.round(feeUSD * 0.1 * 100) / 100); pushToast({ title: "Coupon applied", variant: "success" }); } else pushToast({ title: "Invalid coupon", variant: "error" }); }}>Apply</Button>
             </div>
           </Card>
         </div>
@@ -280,7 +323,7 @@ export function Checkout() {
         <div className="lg:sticky lg:top-20 lg:self-start">
           <Card className="p-5">
             <div className="flex items-center gap-3"><img src={t.photoUrl} alt="" className="h-11 w-11 rounded-full bg-sage-200 object-cover" /><div><p className="text-sm font-semibold">{t.displayName}</p><p className="text-xs text-ink-muted">{bookingDraft.durationMinutes}m {bookingDraft.sessionType}</p></div></div>
-            <p className="mt-2 text-sm text-ink-muted">{formatDateTimeInZone(bookingDraft.startISO, useStore.getState().client.timezone)}</p>
+            <p className="mt-2 text-sm text-ink-muted">{formatDateTimeInZone(bookingDraft.startISO, timezone)}</p>
             <hr className="my-4 border-[color:var(--border)]" />
             <div className="space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-ink-muted">Session fee</span><span>{formatMoney(feeUSD, currency)}</span></div>
@@ -343,11 +386,12 @@ export function PaymentResult() {
 // ---------------------------------------------------------------------------
 export function BookingConfirmation() {
   const navigate = useNavigate();
-  const { appointments, currency } = useStore();
-  const latest = [...appointments].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))[0];
+  const { appointments, payments, timezone, client } = useStore();
+  const latest = [...appointments].filter((a) => a.clientId === client.id).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))[0];
   const t = latest ? getTherapist(latest.therapistId) : null;
   if (!latest || !t) return <div className="py-16 text-center text-ink-muted">No recent booking found.</div>;
-  const tz = useStore.getState().client.timezone;
+  const tz = timezone;
+  const payment = payments.find((p) => p.appointmentId === latest.id);
 
   const downloadICS = () => {
     const start = new Date(latest.startISO);
@@ -371,10 +415,10 @@ export function BookingConfirmation() {
         <div className="flex items-center gap-3"><img src={t.photoUrl} alt="" className="h-14 w-14 rounded-full bg-sage-200 object-cover" /><div><p className="font-heading font-bold">{t.displayName}</p><p className="text-sm text-ink-muted">{t.title}</p></div></div>
         <hr className="my-4 border-[color:var(--border)]" />
         <div className="space-y-2 text-sm">
-          <Row label="When">{formatDateTimeInZone(latest.startISO, tz)}</Row>
+          <Row label="When">{formatDateTimeInZone(latest.startISO, tz)} ({tzAbbrev(tz)})</Row>
           <Row label="Duration">{latest.durationMinutes} minutes</Row>
           <Row label="Format">Secure video</Row>
-          <Row label="Paid">{formatMoney(latest.priceUSD * 1.05, currency)}</Row>
+          <Row label="Paid">{payment ? formatMoney(payment.totalUSD, payment.currency) : formatMoney(latest.priceUSD, latest.currency)}</Row>
         </div>
         <div className="mt-5 grid grid-cols-2 gap-2">
           <Button variant="outline" onClick={downloadICS}><CalendarPlus className="h-4 w-4" /> Add to calendar</Button>

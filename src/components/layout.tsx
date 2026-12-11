@@ -5,51 +5,14 @@ import {
   X,
   Moon,
   Sun,
-  ChevronDown,
   Bell,
   Search,
   type LucideIcon,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { COUNTRIES, CURRENCIES, countryByCode } from "@/lib/taxonomy";
 import { Logo, DemoRibbon } from "./common";
+import { RegionMenu } from "./region";
 import { Avatar, Badge, Button, cn } from "./ui";
-
-// ---------------------------------------------------------------------------
-// Country / currency selector
-// ---------------------------------------------------------------------------
-export function CountryCurrency({ compact }: { compact?: boolean }) {
-  const { country, setCountry, currency, setCurrency } = useStore();
-  const [open, setOpen] = useState(false);
-  const c = countryByCode(country);
-  return (
-    <div className="relative">
-      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-1.5 rounded-xl border border-[color:var(--border)] px-3 py-2 text-sm hover:border-forest/40 focus-ring">
-        <span>{c?.flag}</span>
-        {!compact && <span className="font-medium">{country}</span>}
-        <span className="text-ink-muted">·</span>
-        <span className="font-medium">{currency}</span>
-        <ChevronDown className="h-3.5 w-3.5 text-ink-muted" />
-      </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 z-50 mt-2 w-64 rounded-2xl border border-[color:var(--border)] bg-white p-3 shadow-lift dark:bg-[#122623]">
-            <label className="text-xs font-medium text-ink-muted">Country / region</label>
-            <select value={country} onChange={(e) => setCountry(e.target.value)} className="mt-1 w-full rounded-lg border border-[color:var(--border)] bg-white px-2 py-1.5 text-sm dark:bg-white/5">
-              {COUNTRIES.map((o) => <option key={o.code} value={o.code}>{o.flag} {o.name}</option>)}
-            </select>
-            <label className="mt-3 block text-xs font-medium text-ink-muted">Display currency</label>
-            <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="mt-1 w-full rounded-lg border border-[color:var(--border)] bg-white px-2 py-1.5 text-sm dark:bg-white/5">
-              {CURRENCIES.map((o) => <option key={o.code} value={o.code}>{o.code} — {o.name}</option>)}
-            </select>
-            <p className="mt-2 text-[11px] text-ink-muted">Conversions are estimates; final billing currency is shown at checkout.</p>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
 
 function ThemeToggle() {
   const { theme, toggleTheme } = useStore();
@@ -86,7 +49,7 @@ function PublicHeader() {
           ))}
         </nav>
         <div className="hidden items-center gap-2 lg:flex">
-          <CountryCurrency />
+          <RegionMenu />
           <ThemeToggle />
           {authed && role === "client" ? (
             <Link to="/client/home"><Button size="sm">My dashboard</Button></Link>
@@ -114,7 +77,7 @@ function PublicHeader() {
               ))}
             </nav>
             <div className="mt-4 flex items-center gap-2">
-              <CountryCurrency />
+              <RegionMenu />
               <ThemeToggle />
             </div>
             <div className="mt-6 flex flex-col gap-2">
@@ -248,7 +211,7 @@ export function DashboardShell({ nav, bottomNav, brand, accent = "client" }: { n
                   <Search className="h-4 w-4" /> Search therapists
                 </button>
               )}
-              <CountryCurrency compact />
+              <RegionMenu compact />
               <ThemeToggle />
               <button onClick={() => navigate(accent === "therapist" ? "/professional/notifications" : accent === "admin" ? "/admin/notifications" : "/client/notifications")} className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-[color:var(--border)] text-ink-muted hover:border-forest/40" aria-label="Notifications">
                 <Bell className="h-4.5 w-4.5" />

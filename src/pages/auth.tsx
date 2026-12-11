@@ -48,7 +48,7 @@ function GoogleButton({ onClick }: { onClick: () => void }) {
 // ---------------------------------------------------------------------------
 export function Login() {
   const navigate = useNavigate();
-  const { setRole, pushToast } = useStore();
+  const { setRole, pushToast, loginIntent, setLoginIntent } = useStore();
   const [tab, setTab] = useState<"email" | "phone">("email");
   const [picker, setPicker] = useState(false);
   const [email, setEmail] = useState("ananya@demo.indiatherapist.com");
@@ -56,7 +56,8 @@ export function Login() {
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState("");
 
-  const login = () => { setRole("client"); pushToast({ title: "Welcome back, Ananya", variant: "success" }); navigate("/client/home"); };
+  // Preserve a booking intent captured before login (spec §12)
+  const login = () => { setRole("client"); pushToast({ title: "Welcome back, Ananya", variant: "success" }); const to = loginIntent; setLoginIntent(null); navigate(to || "/client/home"); };
 
   return (
     <AuthShell title="Welcome back" subtitle="Log in to your India Therapist account." footer={<>New here? <Link to="/register" className="font-medium text-forest-600">Create an account</Link></>}>

@@ -6,9 +6,10 @@ import {
 } from "lucide-react";
 import { PageTitle, StatCard, DataTable, InfoRow, CardSection, type Column } from "@/components/kit";
 import { Button, Badge, Card, Tabs, StatusIndicator, Avatar, Switch, Field, Input, Textarea, EmptyState, SegmentedControl, cn } from "@/components/ui";
-import { useStore } from "@/lib/store";
-import { DEMO_THERAPIST, CLIENTS, REVIEWS, PLATFORM_COMMISSION_PCT } from "@/lib/mockData";
-import { formatMoney, formatDateInZone, formatTimeInZone, relativeTime, initials } from "@/lib/utils";
+import { useStore, selectTherapistAppointments } from "@/lib/store";
+import { DEMO_THERAPIST, CLIENTS, PLATFORM_COMMISSION_PCT } from "@/lib/mockData";
+import { therapistReviewData } from "@/lib/reviews";
+import { formatMoney, formatDateInZone, formatTimeInZone, relativeTime } from "@/lib/utils";
 import type { Appointment } from "@/lib/types";
 
 const getClient = (id: string) => CLIENTS.find((c) => c.id === id);
@@ -16,11 +17,12 @@ const me = DEMO_THERAPIST;
 
 export function Dashboard() {
   const navigate = useNavigate();
-  const { therapistAppointments, currency } = useStore();
+  const { currency, reviews } = useStore();
+  const therapistAppointments = useStore(selectTherapistAppointments);
   const tz = me.timezone;
   const today = therapistAppointments.filter((a) => a.status === "upcoming" && formatDateInZone(a.startISO, tz) === formatDateInZone(new Date().toISOString(), tz));
   const upcoming = therapistAppointments.filter((a) => a.status === "upcoming");
-  const myReviews = REVIEWS.filter((r) => r.therapistId === me.id);
+  const myReviews = therapistReviewData(me, reviews).cards;
   const monthEarnings = therapistAppointments.filter((a) => a.status === "completed").reduce((s, a) => s + a.priceUSD * (1 - PLATFORM_COMMISSION_PCT / 100), 0);
 
   return (
@@ -94,7 +96,7 @@ function ActionItem({ icon: Icon, tone, label, done, onClick }: { icon: any; ton
 // --- Appointments (spec §24) -------------------------------------------------
 export function Appointments() {
   const navigate = useNavigate();
-  const { therapistAppointments } = useStore();
+  const therapistAppointments = useStore(selectTherapistAppointments);
   const [tab, setTab] = useState("upcoming");
   const tz = me.timezone;
   const rows = therapistAppointments.filter((a) => (tab === "upcoming" ? a.status === "upcoming" : tab === "completed" ? a.status === "completed" : a.status === "cancelled"));
@@ -125,7 +127,8 @@ export function Appointments() {
 export function AppointmentDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { therapistAppointments, pushToast } = useStore();
+  const { pushToast } = useStore();
+  const therapistAppointments = useStore(selectTherapistAppointments);
   const a = therapistAppointments.find((x) => x.id === id);
   const [notes, setNotes] = useState("");
   if (!a) return <div className="py-16 text-center text-ink-muted">Appointment not found.</div>;
@@ -160,7 +163,7 @@ export function AppointmentDetail() {
             <p className="text-xs text-ink-muted">Client since {c ? formatDateInZone(c.joinedAt, tz) : "—"}</p>
           </div>
           <hr className="my-4 border-[color:var(--border)]" />
-          <InfoRow label="Timezone">{a.clientTimezone?.replace("_", " ")}</InfoRow>
+          <InfoRow label="Client timezone">{a.clientTimezone?.replace("_", " ") ?? "—"}</InfoRow>
           <InfoRow label="Sessions together">{therapistAppointments.filter((x) => x.clientId === a.clientId && x.status === "completed").length}</InfoRow>
           <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => navigate("/professional/messages")}><MessageSquare className="h-4 w-4" /> Message</Button>
         </Card>
@@ -172,9 +175,8 @@ export function AppointmentDetail() {
 // --- Calendar (spec §24) -----------------------------------------------------
 const HOURS = Array.from({ length: 13 }, (_, i) => i + 8); // 8:00–20:00
 export function CalendarPage() {
-  const { therapistAppointments } = useStore();
+  const therapistAppointments = useStore(selectTherapistAppointments);
   const [weekOffset, setWeekOffset] = useState(0);
-  const tz = me.timezone;
   const start = new Date(); start.setDate(start.getDate() - start.getDay() + 1 + weekOffset * 7); start.setHours(0, 0, 0, 0);
   const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
 
@@ -214,20 +216,44 @@ export function CalendarPage() {
   );
 }
 
-// --- Availability (spec §24) -------------------------------------------------
+// --- Availability (spec §8, §24) ---------------------------------------------
+// Edits here flow into the client booking view via the shared store, so blocking
+// a day or narrowing hours removes the matching client slots.
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const weekdayToJsDay = (i: number) => (i + 1) % 7; // 0=Mon..6=Sun  ->  JS 1..6,0
 export function Availability() {
-  const { pushToast } = useStore();
-  const [enabled, setEnabled] = useState<boolean[]>([true, true, true, true, false, false, false]);
-  const [hours, setHours] = useState(WEEKDAYS.map(() => ({ from: "10:00", to: "18:00" })));
-  const [buffer, setBuffer] = useState("15");
-  const [horizon, setHorizon] = useState("60");
+  const { pushToast, therapistAvailability, setTherapistAvailability, toggleBlockedDate } = useStore();
+  const av = therapistAvailability;
+  const [enabled, setEnabled] = useState<boolean[]>(WEEKDAYS.map((_, i) => av.workdays.includes(weekdayToJsDay(i))));
+  const hh = (n: number) => `${String(n).padStart(2, "0")}:00`;
+  const [hours, setHours] = useState(WEEKDAYS.map(() => ({ from: hh(av.workStart), to: hh(av.workEnd) })));
+  const [buffer, setBuffer] = useState(String(av.buffer));
+  const [horizon, setHorizon] = useState(String(av.horizonDays));
+  const [minNotice, setMinNotice] = useState(av.minNoticeHours === 1 ? "1h" : av.minNoticeHours === 24 ? "24h" : "2h");
+  const [timeOff, setTimeOff] = useState("");
+
+  const save = () => {
+    const workdays = WEEKDAYS.map((_, i) => (enabled[i] ? weekdayToJsDay(i) : -1)).filter((x) => x >= 0);
+    const firstOn = enabled.findIndex(Boolean);
+    const from = firstOn >= 0 ? parseInt(hours[firstOn].from.split(":")[0], 10) : av.workStart;
+    const to = firstOn >= 0 ? parseInt(hours[firstOn].to.split(":")[0], 10) : av.workEnd;
+    setTherapistAvailability({
+      workdays,
+      workStart: from,
+      workEnd: to,
+      buffer: Number(buffer),
+      horizonDays: Number(horizon) || 60,
+      minNoticeHours: minNotice === "1h" ? 1 : minNotice === "24h" ? 24 : 2,
+    });
+    pushToast({ title: "Availability saved", description: "Your client booking view is updated.", variant: "success" });
+  };
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
-      <PageTitle title="Availability" subtitle="Set your weekly hours and booking rules." />
+      <PageTitle title="Availability" subtitle="Set your weekly hours and booking rules." actions={<Link to={`/therapists/${me.slug}`}><Button variant="outline"><CalendarDays className="h-4 w-4" /> Preview client availability</Button></Link>} />
       <Card className="p-5">
         <h2 className="mb-3 font-heading font-bold">Weekly hours</h2>
+        <p className="mb-3 text-xs text-ink-muted">Configured in your scheduling timezone: {me.timezone.replace("_", " ")}.</p>
         <div className="space-y-2">
           {WEEKDAYS.map((d, i) => (
             <div key={d} className="flex items-center gap-3 rounded-xl border border-[color:var(--border)] p-3">
@@ -250,14 +276,24 @@ export function Availability() {
           <Field label="Buffer between sessions"><SegmentedControl value={buffer} onChange={setBuffer} options={[{ value: "0", label: "None" }, { value: "15", label: "15m" }, { value: "30", label: "30m" }]} /></Field>
           <Field label="Booking horizon (days ahead)"><Input type="number" value={horizon} onChange={(e) => setHorizon(e.target.value)} /></Field>
         </div>
-        <Field label="Minimum notice before a booking" className="mt-4"><SegmentedControl value="2h" onChange={() => {}} options={[{ value: "1h", label: "1 hour" }, { value: "2h", label: "2 hours" }, { value: "24h", label: "1 day" }]} /></Field>
+        <Field label="Minimum notice before a booking" className="mt-4"><SegmentedControl value={minNotice} onChange={setMinNotice} options={[{ value: "1h", label: "1 hour" }, { value: "2h", label: "2 hours" }, { value: "24h", label: "1 day" }]} /></Field>
       </Card>
       <Card className="p-5">
         <h2 className="mb-2 font-heading font-bold">Time off</h2>
-        <p className="text-sm text-ink-muted">Block specific dates for holidays or breaks.</p>
-        <Button variant="outline" size="sm" className="mt-3"><Plus className="h-4 w-4" /> Add time off</Button>
+        <p className="text-sm text-ink-muted">Block specific dates for holidays or breaks. Clients won't see any slots on blocked days.</p>
+        <div className="mt-3 flex gap-2">
+          <Input type="date" value={timeOff} onChange={(e) => setTimeOff(e.target.value)} className="flex-1" />
+          <Button variant="outline" size="sm" disabled={!timeOff} onClick={() => { toggleBlockedDate(timeOff); setTimeOff(""); }}><Plus className="h-4 w-4" /> Block date</Button>
+        </div>
+        {av.blocked.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {av.blocked.map((d) => (
+              <span key={d} className="inline-flex items-center gap-1 rounded-lg bg-sage-100 px-2 py-1 text-xs dark:bg-white/10">{d}<button onClick={() => toggleBlockedDate(d)} aria-label={`Unblock ${d}`}><X className="h-3 w-3" /></button></span>
+            ))}
+          </div>
+        )}
       </Card>
-      <div className="flex justify-end"><Button size="lg" onClick={() => pushToast({ title: "Availability saved", variant: "success" })}><Save className="h-4 w-4" /> Save availability</Button></div>
+      <div className="flex justify-end"><Button size="lg" onClick={save}><Save className="h-4 w-4" /> Save availability</Button></div>
     </div>
   );
 }

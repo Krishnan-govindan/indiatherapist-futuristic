@@ -11,13 +11,9 @@ import {
 } from "lucide-react";
 import type { TherapistPublicProfile } from "@/lib/types";
 import { useStore } from "@/lib/store";
-import { concernLabel, languageLabel, countryByCode, CATEGORY_LABELS } from "@/lib/taxonomy";
+import { concernLabel, languageLabel, CATEGORY_LABELS } from "@/lib/taxonomy";
 import { formatMoney, formatDateInZone, formatTimeInZone } from "@/lib/utils";
 import { Avatar, Badge, Button, RatingStars, Tooltip, cn } from "./ui";
-
-function displayTz(country: string): string {
-  return countryByCode(country)?.timezone ?? "Asia/Kolkata";
-}
 
 export function CredentialBadge({ verified, size = "sm" }: { verified: boolean; size?: "sm" | "md" }) {
   if (!verified) return null;
@@ -33,10 +29,10 @@ export function CredentialBadge({ verified, size = "sm" }: { verified: boolean; 
 
 export function TherapistCard({ t, view = "grid" }: { t: TherapistPublicProfile; view?: "grid" | "list" }) {
   const navigate = useNavigate();
-  const { client, toggleSaved, comparison, toggleCompare, currency, country } = useStore();
+  const { client, toggleSaved, comparison, toggleCompare, currency, timezone } = useStore();
   const saved = client.savedTherapistIds.includes(t.id);
   const comparing = comparison.includes(t.id);
-  const tz = displayTz(country);
+  const tz = timezone;
   const startPrice = Math.min(...t.pricing.map((p) => p.individualFeeUSD));
   const topConcerns = t.concerns.slice(0, 3);
 

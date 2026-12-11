@@ -259,6 +259,26 @@ export interface BookingDraft {
   startISO?: string;
   intake?: Record<string, string>;
   couponCode?: string;
+  // Final amounts carried from the booking/checkout steps so the payment record,
+  // confirmation and receipt all agree (spec §10, §15). Stored in USD basis.
+  feeUSD?: number;
+  discountUSD?: number;
+  taxUSD?: number;
+  totalUSD?: number;
+  method?: "card" | "upi" | "apple_pay" | "google_pay";
+}
+
+// Therapist scheduling configuration a therapist can edit in the demo; the client
+// booking view respects it so availability stays synchronized (spec §8).
+export interface TherapistAvailabilityConfig {
+  workdays: number[]; // 0=Sun … 6=Sat
+  workStart: number; // local hour
+  workEnd: number; // local hour
+  buffer: number; // minutes between sessions
+  minNoticeHours: number;
+  horizonDays: number;
+  blocked: string[]; // yyyy-mm-dd dates blocked off
+  acceptingNewClients: boolean;
 }
 
 // ----------------------------------------------------------------------------
@@ -322,6 +342,7 @@ export interface Review {
   state: ReviewState;
   createdAt: string;
   flagged?: boolean;
+  serviceTag?: string; // optional public service category label (spec §5.2)
 }
 
 // ----------------------------------------------------------------------------

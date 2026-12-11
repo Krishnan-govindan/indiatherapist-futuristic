@@ -5,20 +5,21 @@ import {
 } from "lucide-react";
 import { PageTitle, StatCard, DataTable, InfoRow, CardSection, type Column } from "@/components/kit";
 import { Button, Badge, Card, Avatar, Input, Select, Tabs, StatusIndicator, EmptyState, ConfirmDialog, Modal, SegmentedControl, RatingStars, cn } from "@/components/ui";
-import { SEED_APPOINTMENTS, REVIEWS, SUPPORT_TICKETS, SAFETY_REPORTS, getTherapist, CLIENTS } from "@/lib/mockData";
-import { formatDateInZone, formatTimeInZone, relativeTime } from "@/lib/utils";
+import { SUPPORT_TICKETS, SAFETY_REPORTS, getTherapist, CLIENTS } from "@/lib/mockData";
+import { formatDateInZone, formatTimeInZone, relativeTime, tzAbbrev } from "@/lib/utils";
 import { useStore } from "@/lib/store";
 import type { Appointment, Review, SupportTicket } from "@/lib/types";
 
 const getClient = (id: string) => CLIENTS.find((c) => c.id === id);
 
 export function Appointments() {
+  const { appointments, timezone } = useStore(); // shared source of truth (spec §19)
   const [tab, setTab] = useState("all");
-  const rows = SEED_APPOINTMENTS.filter((a) => (tab === "all" ? true : a.status === tab));
+  const rows = appointments.filter((a) => (tab === "all" ? true : a.status === tab)).sort((a, b) => +new Date(b.startISO) - +new Date(a.startISO));
   const columns: Column<Appointment>[] = [
     { key: "client", header: "Client", render: (a) => <span className="text-sm">{getClient(a.clientId)?.displayName ?? "Client"}</span> },
     { key: "therapist", header: "Therapist", hideOnMobile: true, render: (a) => <span className="text-sm">{getTherapist(a.therapistId)?.displayName ?? "—"}</span> },
-    { key: "when", header: "When", hideOnMobile: true, render: (a) => <span className="text-sm text-ink-muted">{formatDateInZone(a.startISO, "Asia/Kolkata")}, {formatTimeInZone(a.startISO, "Asia/Kolkata")}</span> },
+    { key: "when", header: "When", hideOnMobile: true, render: (a) => <span className="text-sm text-ink-muted">{formatDateInZone(a.startISO, timezone)}, {formatTimeInZone(a.startISO, timezone)} {tzAbbrev(timezone)}</span> },
     { key: "payment", header: "Payment", hideOnMobile: true, render: (a) => <StatusIndicator status={a.paymentStatus} /> },
     { key: "status", header: "Status", render: (a) => <StatusIndicator status={a.status} /> },
   ];
@@ -33,11 +34,11 @@ export function Appointments() {
 
 // --- Review moderation (spec §27) --------------------------------------------
 export function Reviews() {
-  const { pushToast } = useStore();
+  const { reviews, moderateReview } = useStore();
   const [tab, setTab] = useState("queue");
   const [preview, setPreview] = useState<Review | null>(null);
-  const queue = REVIEWS.filter((r) => r.state === "pending_moderation" || r.flagged);
-  const published = REVIEWS.filter((r) => r.state === "published");
+  const queue = reviews.filter((r) => r.state === "pending_moderation" || r.flagged);
+  const published = reviews.filter((r) => r.state === "published");
   const rows = tab === "queue" ? queue : published;
 
   return (
@@ -46,7 +47,7 @@ export function Reviews() {
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="In queue" value={queue.length} icon={Clock} tone="warning" />
         <StatCard label="Published" value={published.length} icon={Check} tone="sage" />
-        <StatCard label="Flagged" value={REVIEWS.filter((r) => r.flagged).length} icon={Flag} tone="lavender" />
+        <StatCard label="Flagged" value={reviews.filter((r) => r.flagged).length} icon={Flag} tone="lavender" />
       </div>
       <Tabs value={tab} onChange={setTab} tabs={[{ value: "queue", label: "Moderation queue", count: queue.length }, { value: "published", label: "Published" }]} />
       <div className="space-y-3">
@@ -56,11 +57,16 @@ export function Reviews() {
               <div><div className="flex items-center gap-2"><RatingStars value={r.overall} />{r.flagged && <Badge tone="danger"><Flag className="h-3 w-3" /> Flagged</Badge>}</div><p className="mt-1 text-xs text-ink-muted">For {getTherapist(r.therapistId)?.displayName} · {relativeTime(r.createdAt)}</p></div>
             </div>
             {r.text && <p className="mt-2 text-sm">"{r.text}"</p>}
-            {tab === "queue" && (
+            {tab === "queue" ? (
               <div className="mt-3 flex gap-2">
-                <Button size="sm" onClick={() => pushToast({ title: "Review approved & published", variant: "success" })}><Check className="h-3.5 w-3.5" /> Approve</Button>
+                <Button size="sm" onClick={() => moderateReview(r.id, "publish")}><Check className="h-3.5 w-3.5" /> Approve</Button>
                 <Button size="sm" variant="outline" onClick={() => setPreview(r)}><Eye className="h-3.5 w-3.5" /> Details</Button>
-                <Button size="sm" variant="danger" onClick={() => pushToast({ title: "Review removed", variant: "warning" })}><X className="h-3.5 w-3.5" /> Remove</Button>
+                <Button size="sm" variant="danger" onClick={() => moderateReview(r.id, "reject")}><X className="h-3.5 w-3.5" /> Reject</Button>
+              </div>
+            ) : (
+              <div className="mt-3 flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => setPreview(r)}><Eye className="h-3.5 w-3.5" /> Details</Button>
+                <Button size="sm" variant="danger" onClick={() => moderateReview(r.id, "remove")}><X className="h-3.5 w-3.5" /> Remove</Button>
               </div>
             )}
           </Card>

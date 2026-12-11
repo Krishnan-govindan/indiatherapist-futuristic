@@ -23,9 +23,23 @@ function ScrollToTop() {
 
 export default function App() {
   const theme = useStore((s) => s.theme);
+  const timezoneManual = useStore((s) => s.timezoneManual);
+  const setTimezone = useStore((s) => s.setTimezone);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
+  // Detect the device timezone on first visit; never override a saved manual
+  // choice (spec §3.2, §3.4).
+  useEffect(() => {
+    if (!timezoneManual) {
+      try {
+        const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (detected) setTimezone(detected, false);
+      } catch { /* keep fallback */ }
+    }
+    // run once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <>

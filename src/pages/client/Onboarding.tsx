@@ -13,13 +13,14 @@ const STEPS = ["Support", "Concerns", "Preferences", "Logistics", "Your matches"
 
 export function Onboarding() {
   const navigate = useNavigate();
-  const { savePreferences, setRole, country } = useStore();
+  const { savePreferences, setRole, country, timezone } = useStore();
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [matches, setMatches] = useState<MatchResult[]>([]);
+  // Suggest the detected/selected timezone, independent of country (spec §3.3)
   const [prefs, setPrefs] = useState<ClientPreferences>({
     supportType: [], concerns: [], preferredLanguages: ["en"], preferredGender: "any",
-    sessionFormat: "individual", preferredTimes: [], country, timezone: countryByCode(country)?.timezone ?? "Asia/Kolkata",
+    sessionFormat: "individual", preferredTimes: [], country, timezone,
     priceRange: [10, 120], priorExperience: undefined, wantsNriExperience: false, completed: false,
   });
 

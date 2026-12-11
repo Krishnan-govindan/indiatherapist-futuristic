@@ -5,10 +5,11 @@ import {
   CheckCircle2, Reply, Filter,
 } from "lucide-react";
 import { PageTitle, StatCard, InfoRow, CardSection, DataTable, type Column } from "@/components/kit";
-import { Button, Badge, Card, Avatar, Field, Input, Textarea, Switch, Tabs, EmptyState, RatingStars, Chip, SegmentedControl, Modal, cn } from "@/components/ui";
-import { useStore } from "@/lib/store";
-import { DEMO_THERAPIST, CLIENTS, REVIEWS } from "@/lib/mockData";
-import { CONCERNS, LANGUAGES, concernLabel, languageLabel } from "@/lib/taxonomy";
+import { Button, Badge, Card, Avatar, Field, Input, Textarea, Switch, Tabs, EmptyState, RatingStars, Chip, SegmentedControl, Modal, Progress, cn } from "@/components/ui";
+import { useStore, selectTherapistAppointments } from "@/lib/store";
+import { DEMO_THERAPIST, CLIENTS } from "@/lib/mockData";
+import { therapistReviewData } from "@/lib/reviews";
+import { CONCERNS, LANGUAGES } from "@/lib/taxonomy";
 import { formatDateInZone, relativeTime } from "@/lib/utils";
 import type { ClientProfile, Review } from "@/lib/types";
 
@@ -16,7 +17,7 @@ const me = DEMO_THERAPIST;
 
 // --- Clients (spec §25) ------------------------------------------------------
 export function Clients() {
-  const { therapistAppointments } = useStore();
+  const therapistAppointments = useStore(selectTherapistAppointments);
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<ClientProfile | null>(null);
   const clientIds = Array.from(new Set(therapistAppointments.map((a) => a.clientId)));
@@ -65,9 +66,33 @@ export function Profile() {
   const [published, setPublished] = useState(true);
   const [concerns, setConcerns] = useState<string[]>(me.concerns.slice(0, 6));
   const [langs, setLangs] = useState<string[]>(me.languages);
+
+  // Profile-completeness indicator (spec §6)
+  const checks: { label: string; done: boolean }[] = [
+    { label: "Photo", done: !!me.photoUrl },
+    { label: "Title", done: !!me.title },
+    { label: "Short bio", done: !!me.shortBio },
+    { label: "Full bio", done: (me.bio?.length ?? 0) > 40 },
+    { label: "Philosophy", done: !!me.philosophy },
+    { label: "What to expect", done: !!me.whatToExpect },
+    { label: "3+ areas of focus", done: concerns.length >= 3 },
+    { label: "Language(s)", done: langs.length >= 1 },
+    { label: "Pricing set", done: (me.pricing?.length ?? 0) >= 1 },
+    { label: "Intro video", done: !!me.introVideo },
+  ];
+  const completed = checks.filter((c) => c.done).length;
+  const pct = Math.round((completed / checks.length) * 100);
+
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <PageTitle title="Public profile" subtitle="What clients see when they find you." actions={<Link to={`/therapists/${me.slug}`} target="_blank"><Button variant="outline"><ExternalLink className="h-4 w-4" /> Preview</Button></Link>} />
+      <Card className="p-5">
+        <div className="flex items-center justify-between"><p className="font-medium">Profile completeness</p><span className="font-heading text-lg font-bold text-forest-700 dark:text-sage-100">{pct}%</span></div>
+        <div className="mt-2"><Progress value={pct} /></div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {checks.map((c) => <span key={c.label} className={cn("inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs", c.done ? "bg-success-soft text-success" : "bg-sage-100 text-ink-muted dark:bg-white/10")}>{c.done ? <CheckCircle2 className="h-3 w-3" /> : <Plus className="h-3 w-3" />}{c.label}</span>)}
+        </div>
+      </Card>
       <Card className="flex items-center justify-between p-4">
         <div><p className="font-medium">Profile visibility</p><p className="text-sm text-ink-muted">{published ? "Live and accepting new clients" : "Hidden from search"}</p></div>
         <Switch checked={published} onChange={setPublished} />
@@ -132,20 +157,21 @@ export function ServicesPricing() {
 
 // --- Reviews (spec §25) ------------------------------------------------------
 export function Reviews() {
-  const { pushToast } = useStore();
-  const myReviews = REVIEWS.filter((r) => r.therapistId === me.id);
+  const { pushToast, reviews } = useStore();
+  const data = therapistReviewData(me, reviews);
+  const myReviews = data.cards;
   const [filter, setFilter] = useState("all");
   const [replyFor, setReplyFor] = useState<Review | null>(null);
-  const shown = filter === "all" ? myReviews : myReviews.filter((r) => r.overall === Number(filter));
-  const avg = myReviews.reduce((s, r) => s + r.overall, 0) / (myReviews.length || 1);
+  const shown = filter === "all" ? myReviews : myReviews.filter((r) => Math.round(r.overall) === Number(filter));
+  const avg = data.average;
 
   return (
     <div className="space-y-5">
       <PageTitle title="Reviews" subtitle="Feedback from your clients." />
       <div className="grid gap-4 sm:grid-cols-3">
-        <Card className="flex flex-col items-center justify-center p-5"><p className="font-heading text-4xl font-bold">{avg.toFixed(1)}</p><RatingStars value={avg} /><p className="mt-1 text-xs text-ink-muted">{myReviews.length} reviews</p></Card>
+        <Card className="flex flex-col items-center justify-center p-5"><p className="font-heading text-4xl font-bold">{avg.toFixed(1)}</p><RatingStars value={avg} /><p className="mt-1 text-xs text-ink-muted">{data.count} reviews</p></Card>
         <Card className="col-span-2 p-5">
-          {[5, 4, 3, 2, 1].map((n) => { const count = myReviews.filter((r) => r.overall === n).length; const pct = (count / (myReviews.length || 1)) * 100; return (
+          {([5, 4, 3, 2, 1] as const).map((n) => { const count = data.distribution[n]; const pct = (count / (data.count || 1)) * 100; return (
             <div key={n} className="flex items-center gap-2 py-1 text-sm"><span className="w-3">{n}</span><Star className="h-3.5 w-3.5 fill-warning text-warning" /><div className="h-2 flex-1 rounded-full bg-sage-100 dark:bg-white/10"><div className="h-full rounded-full bg-forest" style={{ width: `${pct}%` }} /></div><span className="w-6 text-right text-xs text-ink-muted">{count}</span></div>
           ); })}
         </Card>
